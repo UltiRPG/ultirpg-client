@@ -27,4 +27,4 @@ $env:JAVA_HOME = 'C:\Program Files\Java\jdk-21.0.12.1'
 ```
 
 - `release` 태그 푸시 시 `.github/workflows/release.yml`이 자동으로 빌드하여 단일 릴리즈 자산 `ultirpg-client.jar`를 갱신합니다.
-- 고정 다운로드 URL: `https://github.com/BirdWhite/ultirpg-client/releases/latest/download/ultirpg-client.jar`
+- 고정 다운로드 URL: `https://github.com/UltiRPG/ultirpg-client/releases/latest/download/ultirpg-client.jar`

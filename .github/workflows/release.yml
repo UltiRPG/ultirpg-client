@@ -48,6 +48,6 @@ jobs:
           body: |
             Ultimate RPG Fabric 1.21.1 클라이언트 전용 커스텀 스킬 키 모드입니다.
             - 기본 스킬 키: `R`, `Z`, `X`, `C`, `V` (조작키 설정에서 변경 가능)
-            - 고정 다운로드 URL: `https://github.com/BirdWhite/ultirpg-client/releases/latest/download/ultirpg-client.jar`
+            - 고정 다운로드 URL: `https://github.com/UltiRPG/ultirpg-client/releases/latest/download/ultirpg-client.jar`
           files: build/release/ultirpg-client.jar
           make_latest: true
