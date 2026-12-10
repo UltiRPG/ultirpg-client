@@ -4,5 +4,11 @@
   "key.ultirpg.skill_2": "Skill Slot 2",
   "key.ultirpg.skill_3": "Skill Slot 3",
   "key.ultirpg.skill_4": "Skill Slot 4",
-  "key.ultirpg.skill_5": "Skill Slot 5"
+  "key.ultirpg.skill_5": "Skill Slot 5",
+  "category.ultirpg.menus": "Ultimate RPG Menus",
+  "key.ultirpg.menu_skills": "Skills Menu",
+  "key.ultirpg.menu_profile": "Character Info / Stats",
+  "key.ultirpg.menu_party": "Party Menu",
+  "key.ultirpg.menu_quests": "Quests Menu",
+  "key.ultirpg.menu_main": "RPG Main Menu"
 }

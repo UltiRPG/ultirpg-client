@@ -4,5 +4,11 @@
   "key.ultirpg.skill_2": "스킬 슬롯 2",
   "key.ultirpg.skill_3": "스킬 슬롯 3",
   "key.ultirpg.skill_4": "스킬 슬롯 4",
-  "key.ultirpg.skill_5": "스킬 슬롯 5"
+  "key.ultirpg.skill_5": "스킬 슬롯 5",
+  "category.ultirpg.menus": "얼티메이트 RPG 메뉴",
+  "key.ultirpg.menu_skills": "스킬창",
+  "key.ultirpg.menu_profile": "캐릭터 정보 / 스탯",
+  "key.ultirpg.menu_party": "파티",
+  "key.ultirpg.menu_quests": "퀘스트",
+  "key.ultirpg.menu_main": "RPG 메인 메뉴"
 }
