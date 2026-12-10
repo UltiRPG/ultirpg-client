@@ -1,0 +1,53 @@
+name: Release UltiRPG Client
+
+on:
+  push:
+    tags:
+      - 'release'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+
+      - name: Build Fabric Mod
+        run: |
+          chmod +x gradlew
+          ./gradlew build
+
+      - name: Prepare fixed-name release JAR
+        run: |
+          mkdir -p build/release
+          JAR_FILE=$(find build/libs -maxdepth 1 -type f -name 'ultirpg-client-*.jar' ! -name '*-sources.jar' ! -name '*-dev.jar' | head -n 1)
+          if [ -z "$JAR_FILE" ]; then
+            echo "Built mod JAR not found in build/libs" >&2
+            exit 1
+          fi
+          cp "$JAR_FILE" build/release/ultirpg-client.jar
+          ls -la build/release/ultirpg-client.jar
+          sha256sum build/release/ultirpg-client.jar
+
+      - name: Publish Single Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: release
+          name: UltiRPG Client (Fabric 1.21.1)
+          body: |
+            Ultimate RPG Fabric 1.21.1 클라이언트 전용 커스텀 스킬 키 모드입니다.
+            - 기본 스킬 키: `R`, `Z`, `X`, `C`, `V` (조작키 설정에서 변경 가능)
+            - 고정 다운로드 URL: `https://github.com/BirdWhite/ultirpg-client/releases/latest/download/ultirpg-client.jar`
+          files: build/release/ultirpg-client.jar
+          make_latest: true

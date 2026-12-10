@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "ultirpg-client",
+  "version": "${version}",
+  "name": "UltiRPG Client",
+  "description": "Custom skill keybinding client mod for Ultimate RPG.",
+  "authors": [
+    "UltiRPG"
+  ],
+  "license": "MIT",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.ultirpg.client.UltiRpgClientMod"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "~1.21.1",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
