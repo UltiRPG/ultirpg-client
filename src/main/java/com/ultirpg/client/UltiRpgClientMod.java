@@ -12,6 +12,8 @@ import org.lwjgl.glfw.GLFW;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.concurrent.TimeUnit;
+
 /**
  * Client entrypoint for UltiRPG custom skill keybindings (R, Z, X, C, V).
  */
@@ -22,7 +24,7 @@ public class UltiRpgClientMod implements ClientModInitializer {
 
     private static final String CATEGORY_SKILLS = "category.ultirpg.skills";
     private static final int SLOT_COUNT = 5;
-    private static final long DEBOUNCE_MS = 50L;
+    private static final long DEBOUNCE_NS = TimeUnit.MILLISECONDS.toNanos(50L);
 
     private static final int[] DEFAULT_KEYS = {
             GLFW.GLFW_KEY_R,
@@ -33,7 +35,8 @@ public class UltiRpgClientMod implements ClientModInitializer {
     };
 
     private final KeyBinding[] skillKeyBindings = new KeyBinding[SLOT_COUNT];
-    private final long[] lastSentTime = new long[SLOT_COUNT];
+    private final long[] lastSentNanos = new long[SLOT_COUNT];
+    private final boolean[] hasSent = new boolean[SLOT_COUNT];
 
     @Override
     public void onInitializeClient() {
@@ -50,10 +53,15 @@ public class UltiRpgClientMod implements ClientModInitializer {
 
         ClientTickEvents.END_CLIENT_TICK.register(client -> {
             if (client.player == null || client.currentScreen != null) {
+                for (KeyBinding key : skillKeyBindings) {
+                    while (key.wasPressed()) {
+                        // Drain buffered presses while a screen is open or player is absent.
+                    }
+                }
                 return;
             }
 
-            long now = System.currentTimeMillis();
+            long now = System.nanoTime();
             for (int i = 0; i < SLOT_COUNT; i++) {
                 boolean pressed = false;
                 while (skillKeyBindings[i].wasPressed()) {
@@ -64,12 +72,13 @@ public class UltiRpgClientMod implements ClientModInitializer {
                     continue;
                 }
 
-                if (now - lastSentTime[i] < DEBOUNCE_MS) {
+                if (hasSent[i] && now - lastSentNanos[i] < DEBOUNCE_NS) {
                     continue;
                 }
 
                 if (ClientPlayNetworking.canSend(SkillKeyPayload.ID)) {
-                    lastSentTime[i] = now;
+                    hasSent[i] = true;
+                    lastSentNanos[i] = now;
                     ClientPlayNetworking.send(new SkillKeyPayload((byte) i, SkillKeyPayload.ACTION_PRESS));
                 }
             }
