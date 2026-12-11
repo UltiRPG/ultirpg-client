@@ -10,5 +10,6 @@
   "key.ultirpg.menu_profile": "캐릭터 정보 / 스탯",
   "key.ultirpg.menu_party": "파티",
   "key.ultirpg.menu_quests": "퀘스트",
-  "key.ultirpg.menu_main": "RPG 메인 메뉴"
+  "key.ultirpg.menu_main": "RPG 메인 메뉴",
+  "hud.ultirpg.basic_key": "좌"
 }

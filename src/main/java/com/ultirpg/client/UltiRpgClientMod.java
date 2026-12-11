@@ -1,11 +1,16 @@
 package com.ultirpg.client;
 
+import com.ultirpg.client.hud.SkillHudRenderer;
+import com.ultirpg.client.hud.SkillHudState;
 import com.ultirpg.client.network.MenuKeyPayload;
+import com.ultirpg.client.network.SkillHudPayload;
 import com.ultirpg.client.network.SkillKeyPayload;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.event.lifecycle.v1.ClientTickEvents;
 import net.fabricmc.fabric.api.client.keybinding.v1.KeyBindingHelper;
+import net.fabricmc.fabric.api.client.networking.v1.ClientPlayConnectionEvents;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.fabric.api.client.rendering.v1.HudRenderCallback;
 import net.fabricmc.fabric.api.networking.v1.PayloadTypeRegistry;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
@@ -66,10 +71,13 @@ public class UltiRpgClientMod implements ClientModInitializer {
     private final long[] lastSentMenuNanos = new long[MENU_COUNT];
     private final boolean[] hasSentMenu = new boolean[MENU_COUNT];
 
+    private final SkillHudState skillHudState = new SkillHudState();
+
     @Override
     public void onInitializeClient() {
         PayloadTypeRegistry.playC2S().register(SkillKeyPayload.ID, SkillKeyPayload.CODEC);
         PayloadTypeRegistry.playC2S().register(MenuKeyPayload.ID, MenuKeyPayload.CODEC);
+        PayloadTypeRegistry.playS2C().register(SkillHudPayload.ID, SkillHudPayload.CODEC);
 
         for (int i = 0; i < SLOT_COUNT; i++) {
             skillKeyBindings[i] = KeyBindingHelper.registerKeyBinding(new KeyBinding(
@@ -117,7 +125,13 @@ public class UltiRpgClientMod implements ClientModInitializer {
             );
         });
 
-        LOGGER.info("UltiRPG Client initialized with {} skill and {} menu keybindings.", SLOT_COUNT, MENU_COUNT);
+        ClientPlayNetworking.registerGlobalReceiver(SkillHudPayload.ID, (payload, context) ->
+                context.client().execute(() -> skillHudState.update(payload)));
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skillHudState.clear());
+        HudRenderCallback.EVENT.register(new SkillHudRenderer(skillHudState, skillKeyBindings));
+
+        LOGGER.info("UltiRPG Client initialized with {} skill, {} menu keybindings, and 6-slot skill HUD.",
+                SLOT_COUNT, MENU_COUNT);
     }
 
     private static void drainKeyBindings(KeyBinding[] bindings) {
