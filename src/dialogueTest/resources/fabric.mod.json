@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "id": "ultirpg-client-dialogue-test",
+  "version": "0.0.0",
+  "name": "UltiRPG Dialogue Test",
+  "description": "Development only. Never part of the released JAR.",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "com.ultirpg.client.dialoguetest.DialogueTestMod"
+    ]
+  },
+  "depends": {
+    "ultirpg-client": "*"
+  }
+}

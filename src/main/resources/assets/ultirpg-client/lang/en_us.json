@@ -11,5 +11,11 @@
   "key.ultirpg.menu_party": "Party Menu",
   "key.ultirpg.menu_quests": "Quests Menu",
   "key.ultirpg.menu_main": "RPG Main Menu",
-  "hud.ultirpg.basic_key": "L"
+  "hud.ultirpg.basic_key": "L",
+  "dialogue.ultirpg.log": "Log",
+  "dialogue.ultirpg.skip": "Skip",
+  "dialogue.ultirpg.history": "Dialogue Log",
+  "dialogue.ultirpg.close": "Close",
+  "dialogue.ultirpg.chosen": "Answer",
+  "dialogue.ultirpg.current": "Current line"
 }

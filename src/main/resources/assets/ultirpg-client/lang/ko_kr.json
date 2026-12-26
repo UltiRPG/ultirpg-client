@@ -11,5 +11,11 @@
   "key.ultirpg.menu_party": "파티",
   "key.ultirpg.menu_quests": "퀘스트",
   "key.ultirpg.menu_main": "RPG 메인 메뉴",
-  "hud.ultirpg.basic_key": "좌"
+  "hud.ultirpg.basic_key": "좌",
+  "dialogue.ultirpg.log": "로그",
+  "dialogue.ultirpg.skip": "스킵",
+  "dialogue.ultirpg.history": "지난 대화",
+  "dialogue.ultirpg.close": "닫기",
+  "dialogue.ultirpg.chosen": "선택",
+  "dialogue.ultirpg.current": "지금 대사"
 }
