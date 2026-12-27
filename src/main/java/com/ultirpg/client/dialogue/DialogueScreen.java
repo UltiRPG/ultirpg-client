@@ -353,7 +353,7 @@ public final class DialogueScreen extends Screen {
     // ---- input
 
     private static boolean isDialogueKey(int key) {
-        return key == GLFW.GLFW_KEY_SPACE || key == GLFW.GLFW_KEY_S || key == GLFW.GLFW_KEY_L || digit(key) > 0;
+        return key == GLFW.GLFW_KEY_SPACE || digit(key) > 0;
     }
 
     private static int digit(int key) {
@@ -381,14 +381,10 @@ public final class DialogueScreen extends Screen {
                 || (modifiers & (GLFW.GLFW_MOD_CONTROL | GLFW.GLFW_MOD_ALT)) != 0) {
             return true;
         }
-        if (key == GLFW.GLFW_KEY_L) {
-            toggleLog();
-        } else if (log.isOpen()) {
+        if (log.isOpen()) {
             return true;
         } else if (key == GLFW.GLFW_KEY_SPACE) {
             advance();
-        } else if (key == GLFW.GLFW_KEY_S) {
-            skip();
         } else {
             pick(digit(key) - 1);
         }

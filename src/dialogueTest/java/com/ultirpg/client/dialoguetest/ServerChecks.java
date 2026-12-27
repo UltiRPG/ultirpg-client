@@ -198,12 +198,12 @@ class ServerChecks {
         DialogueScreen screen = talk();
         game.press(GLFW.GLFW_KEY_2);
         waitLine("첫 번째 대사");
-        game.press(GLFW.GLFW_KEY_S);
+        game.clickSkip();
         waitLine("멈춰야 하는");
         Checks.pause(500);
         game.check("스킵이 서버와 답변을 주고받으며 끝나는 답변 앞에서 멈춤",
                 () -> client.currentScreen == screen && choices(screen).equals(List.of("이만 끝낼게요.")));
-        game.press(GLFW.GLFW_KEY_L);
+        game.clickLog();
         game.screenshot("서버-로그");
         game.press(GLFW.GLFW_KEY_ESCAPE);
         game.press(GLFW.GLFW_KEY_1);

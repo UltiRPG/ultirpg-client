@@ -488,7 +488,7 @@ final class StageChecks {
             Checks.pause(90); // in the middle of the first typing and fading
             stopClock();
             try {
-                game.press(GLFW.GLFW_KEY_S);
+                game.clickSkip();
                 Checks.pause(60);
                 game.check("스킵 " + stop + "번: 답변을 한 번씩만 보내고 글자와 선택지가 바로 다 보임",
                         () -> player.answers.size() == last && !player.screen.isTyping() && player.screen.choicesSettled()

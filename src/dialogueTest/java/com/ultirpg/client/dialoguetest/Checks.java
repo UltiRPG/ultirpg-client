@@ -137,6 +137,14 @@ final class Checks extends Thread {
         }
     }
 
+    void clickSkip() {
+        click(on(() -> ((DialogueScreen) client.currentScreen).layout().skipButton()));
+    }
+
+    void clickLog() {
+        click(on(() -> ((DialogueScreen) client.currentScreen).layout().logButton()));
+    }
+
     void click(Rect rect) {
         run(() -> {
             placeMouse(rect.x() + rect.w() / 2.0, rect.y() + rect.h() / 2.0);
@@ -551,7 +559,7 @@ final class Checks extends Thread {
         press(GLFW.GLFW_KEY_3);
         press(GLFW.GLFW_KEY_1);
         press(GLFW.GLFW_KEY_SPACE);
-        press(GLFW.GLFW_KEY_S);
+        clickSkip();
         click(on(() -> early.screen.layout().choices().get(4).rect()));
         check("응답을 기다리는 동안 연타해도 답변 1회", () -> early.answers.equals(List.of(2)));
         screenshot("선택-응답대기");
@@ -654,13 +662,15 @@ final class Checks extends Thread {
         size(1920, 1080, 4);
         Player player = open("스킵1");
         press(GLFW.GLFW_KEY_S);
+        press(GLFW.GLFW_KEY_L);
+        check("S와 L 키는 아무 일도 하지 않음", () -> player.answers.isEmpty() && !player.screen.isLogOpen());
+        clickSkip();
         check("스킵은 답변마다 1회씩 보내고 선택지 5개에서 멈춤",
                 () -> player.answers.equals(List.of(0, 0, 0, 0)) && player.screen.choicesSettled());
-        press(GLFW.GLFW_KEY_L);
-        check("L로 로그 열기", () -> player.screen.isLogOpen());
+        clickLog();
+        check("버튼으로 로그 열기", () -> player.screen.isLogOpen());
         press(GLFW.GLFW_KEY_1);
         press(GLFW.GLFW_KEY_SPACE);
-        press(GLFW.GLFW_KEY_S);
         check("로그가 열려 있으면 선택이 막힘", () -> player.answers.size() == 4);
         screenshot("로그-최근");
         check("로그 창 뒤의 글자가 비치지 않음", logMargin(player), null);
@@ -684,11 +694,11 @@ final class Checks extends Thread {
         closeScreen();
 
         Player end = open("끝나는답변");
-        press(GLFW.GLFW_KEY_S);
+        clickSkip();
         check("스킵은 끝나는 답변에서 멈춤", () -> end.answers.isEmpty() && client.currentScreen == end.screen);
         closeScreen();
         Player endless = open("반복");
-        press(GLFW.GLFW_KEY_S);
+        clickSkip();
         check("제자리로 돌아오는 대화에서도 스킵이 멈춤", () -> endless.answers.size() == 200);
         closeScreen();
     }

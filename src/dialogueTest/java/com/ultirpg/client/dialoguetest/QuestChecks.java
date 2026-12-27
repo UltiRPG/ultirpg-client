@@ -221,7 +221,7 @@ class QuestChecks extends ServerChecks {
         clickNpc();
         game.waitFor(this::isOpen);
         DialogueScreen screen = game.on(() -> (DialogueScreen) client.currentScreen);
-        game.press(GLFW.GLFW_KEY_S);
+        game.clickSkip();
         waitLong(() -> !isOpen() || screen.scene().choices().stream().allMatch(DialogueScene.Choice::ends));
         Checks.pause(500);
         game.check(name + " skip: 마지막 대사에서 멈추고 바로 다 보임",

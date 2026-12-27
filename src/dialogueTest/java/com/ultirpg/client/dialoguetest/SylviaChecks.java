@@ -113,7 +113,7 @@ final class SylviaChecks extends ServerChecks {
         game.check("S를 누른 채 대화를 열어도 스킵되지 않음", () -> isOpen() && line().startsWith("[루미엘 선배]"));
         hold(SCAN_S, 0, () -> { });
         Checks.pause(1200);
-        game.check("뗐다가 다시 누르면 스킵됨", () -> isOpen() && line().startsWith("꼭 부탁드려요"));
+        game.check("뗐다가 다시 눌러도 스킵되지 않음", () -> isOpen() && line().startsWith("[루미엘 선배]"));
         game.press(GLFW.GLFW_KEY_ESCAPE);
         command("execute in minecraft:rpg run minecraft:tp @s " + SYLVIA.x + " " + SYLVIA.y + " " + SYLVIA.z);
         Checks.pause(1200);
@@ -173,11 +173,11 @@ final class SylviaChecks extends ServerChecks {
         DialogueScreen again = talk();
         note("보상-재진입", again);
         game.screenshot("실비아-보상");
-        game.press(GLFW.GLFW_KEY_S);
+        game.clickSkip();
         Checks.pause(1500);
         game.check("스킵이 끝나는 답변 앞에서 멈춤", () -> client.currentScreen == again && choices(again).size() == 1);
         note("보상-스킵끝", again);
-        game.press(GLFW.GLFW_KEY_L);
+        game.clickLog();
         game.screenshot("실비아-스킵로그");
         game.press(GLFW.GLFW_KEY_ESCAPE);
         game.press(GLFW.GLFW_KEY_1);
