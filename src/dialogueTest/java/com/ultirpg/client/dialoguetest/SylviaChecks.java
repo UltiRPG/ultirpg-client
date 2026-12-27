@@ -71,7 +71,7 @@ final class SylviaChecks extends ServerChecks {
     /** Answers with the first choice until the window closes, like a player who reads everything. */
     private int readAll(String part, DialogueScreen screen) {
         for (int count = 1; ; count++) {
-            game.waitFor(screen::choicesSettled);
+            game.settle(screen);
             note(part, screen);
             String before = game.on(this::line);
             game.press(game.on(() -> choices(screen)).isEmpty() ? GLFW.GLFW_KEY_SPACE : GLFW.GLFW_KEY_1);

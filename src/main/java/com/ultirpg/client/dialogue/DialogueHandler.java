@@ -11,6 +11,6 @@ public interface DialogueHandler {
      */
     void choose(int index);
 
-    /** The window went away without the owner ending the dialogue. Called at most once. */
+    /** The player closed the window, also after the last screen of an ended dialogue. Called at most once. */
     void closed();
 }

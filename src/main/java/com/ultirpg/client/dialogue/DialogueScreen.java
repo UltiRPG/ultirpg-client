@@ -1,7 +1,5 @@
 package com.ultirpg.client.dialogue;
 
-import com.mojang.blaze3d.systems.RenderSystem;
-import com.ultirpg.client.dialogue.DialogueImages.Image;
 import com.ultirpg.client.dialogue.DialogueLayout.ChoiceBox;
 import com.ultirpg.client.dialogue.DialogueLayout.Rect;
 import com.ultirpg.client.dialogue.DialogueScene.Choice;
@@ -11,6 +9,7 @@ import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.option.KeyBinding;
 import net.minecraft.client.util.InputUtil;
+import net.minecraft.text.OrderedText;
 import net.minecraft.text.StringVisitable;
 import net.minecraft.text.Text;
 import net.minecraft.util.Language;
@@ -31,19 +30,18 @@ public final class DialogueScreen extends Screen {
     private static final int CHOICE_DELAY_MS = 120;
     private static final int CHOICE_INTERVAL_MS = 80;
     private static final int CHOICE_DROP_MS = 180;
-    private static final int VEIL_FADE_MS = 200;
+    /** 40 letters a second. */
+    private static final int LETTER_MS = 25;
     /** Ends a skip that runs through a loop of single answers. */
     private static final int MAX_SKIPPED_SCENES = 200;
 
-    private static final int VEIL_COLOR = 0x303034;
-    private static final int VEIL_ALPHA = 0x99;
     private static final int COLOR_GOLD = 0xFFFFD76A;
     private static final int COLOR_FRAME = 0xFFC9A45C;
     private static final int COLOR_CHOICE_FRAME = 0xFF8A7046;
     private static final int COLOR_ACCENT = 0xFF6D2430;
 
     private final DialogueHandler handler;
-    private final DialogueImages images;
+    private final DialogueStage stage;
     private final DialogueLog log = new DialogueLog();
     /** Keys pressed in this window; they must not reach the game when it closes. */
     private final Set<Integer> pressedKeys = new HashSet<>();
@@ -54,7 +52,10 @@ public final class DialogueScreen extends Screen {
     private DialogueLayout layout;
     private List<StringVisitable> lines = List.of();
     private int page;
-    /** Start of the choice animation, or -1 before the last page is reached. */
+    private int pageLetters;
+    /** When the page started to type itself, or 0 when all of it shows. */
+    private long typingSince;
+    /** Start of the choice animation, still ahead while the last page is typed, or -1 before the last page. */
     private long choicesSince = -1;
     private int chosen = -1;
     private boolean notified;
@@ -67,7 +68,7 @@ public final class DialogueScreen extends Screen {
     public DialogueScreen(DialogueScene first, DialogueHandler handler, DialogueImages images) {
         super(DialogueText.parse(first.speaker()));
         this.handler = handler;
-        this.images = images;
+        stage = new DialogueStage(images);
         setScene(first);
     }
 
@@ -76,6 +77,9 @@ public final class DialogueScreen extends Screen {
     /** Replaces the current scene, normally in response to {@link DialogueHandler#choose}. */
     public void show(DialogueScene next) {
         setScene(next);
+        if (skipping) {
+            stage.snap();
+        }
         if (client != null) {
             relayout();
         }
@@ -83,19 +87,20 @@ public final class DialogueScreen extends Screen {
     }
 
     /**
-     * Ends the dialogue without calling {@link DialogueHandler#closed}. The last screen has no choices and
-     * stays until the player dismisses it.
+     * Ends the dialogue. The last screen has no choices and stays until the player dismisses it, which
+     * {@link DialogueHandler#closed} still reports. Any other screen closes here without that.
      */
     public void end() {
-        notified = true;
         skipping = false;
         if (!scene.choices().isEmpty()) {
+            notified = true;
             leave();
         }
     }
 
     private void setScene(DialogueScene next) {
         scene = next;
+        lines = List.of();
         page = 0;
         chosen = -1;
         choicesSince = -1;
@@ -103,6 +108,10 @@ public final class DialogueScreen extends Screen {
     }
 
     // ---- state
+
+    public DialogueScene scene() {
+        return scene;
+    }
 
     public DialogueLayout layout() {
         return layout;
@@ -125,9 +134,27 @@ public final class DialogueScreen extends Screen {
         return log.isOpen();
     }
 
+    /** True while the letters of this page are still appearing. */
+    public boolean isTyping() {
+        return lettersShown() < pageLetters;
+    }
+
+    private long lettersShown() {
+        return typingSince == 0 ? pageLetters : (Util.getMeasuringTimeMs() - typingSince) / LETTER_MS;
+    }
+
+    /** True once backgrounds and characters have finished changing. */
+    public boolean isStageStill() {
+        return stage.isStill();
+    }
+
+    private boolean choicesShown() {
+        return choicesSince >= 0 && Util.getMeasuringTimeMs() >= choicesSince;
+    }
+
     /** True once every choice of the last page has finished moving in. */
     public boolean choicesSettled() {
-        return choicesSince >= 0 && (layout.choices().isEmpty()
+        return choicesShown() && (layout.choices().isEmpty()
                 || choiceProgress(layout.choices().size() - 1) >= 1);
     }
 
@@ -158,9 +185,10 @@ public final class DialogueScreen extends Screen {
         relayout();
     }
 
-    /** Recomputes everything for the current size while keeping the reading position. */
+    /** Lays out a new scene, or the current one again for another size while keeping the reading position. */
     private void relayout() {
-        boolean wasLast = choicesSince >= 0;
+        boolean fresh = lines.isEmpty();
+        boolean wasLast = !fresh && onLastPage();
         int readBefore = lettersBefore(page * DialogueLayout.LINES_PER_PAGE);
 
         List<Text> buttons = scene.continuesWithoutButton() ? List.of() : scene.choices().stream()
@@ -175,12 +203,28 @@ public final class DialogueScreen extends Screen {
                 && (wasLast || lettersBefore((page + 1) * DialogueLayout.LINES_PER_PAGE) <= readBefore)) {
             page++;
         }
-        if (onLastPage() && !wasLast) {
-            choicesSince = Util.getMeasuringTimeMs();
+        if (fresh) {
+            turnTo(0, !skipping);
+        } else {
+            long since = choicesShown() ? choicesSince : Util.getMeasuringTimeMs();
+            turnTo(page, false);
+            choicesSince = onLastPage() ? since : -1;
+        }
+        if (skipping) {
+            choicesSince = -1; // no choices while lines fly by
         }
         if (log.isOpen()) {
             log.layout(textRenderer, layout.log());
         }
+    }
+
+    private void turnTo(int next, boolean type) {
+        page = next;
+        pageLetters = pageLines().stream().map(StringVisitable::getString)
+                .mapToInt(line -> line.codePointCount(0, line.length())).sum();
+        long now = Util.getMeasuringTimeMs();
+        typingSince = type ? now : 0;
+        choicesSince = onLastPage() ? now + (type ? (long) pageLetters * LETTER_MS : 0) : -1;
     }
 
     /** Wrapping drops spaces at line ends, so positions are counted without spaces. */
@@ -196,11 +240,10 @@ public final class DialogueScreen extends Screen {
         if (waiting()) {
             return;
         }
-        if (!onLastPage()) {
-            page++;
-            if (onLastPage()) {
-                choicesSince = Util.getMeasuringTimeMs();
-            }
+        if (isTyping()) {
+            turnTo(page, false);
+        } else if (!onLastPage()) {
+            turnTo(page + 1, true);
         } else if (scene.choices().isEmpty()) {
             leave();
         } else if (scene.continuesWithoutButton()) {
@@ -217,7 +260,7 @@ public final class DialogueScreen extends Screen {
     }
 
     private void pick(int index) {
-        if (waiting() || !onLastPage() || index >= layout.choices().size()) {
+        if (waiting() || !choicesShown() || index >= layout.choices().size()) {
             return;
         }
         if (choiceProgress(index) < 1) {
@@ -240,6 +283,7 @@ public final class DialogueScreen extends Screen {
         if (!waiting() && !skipping) {
             skipping = true;
             skippedScenes = 0;
+            stage.snap();
             continueSkip();
         }
     }
@@ -255,7 +299,7 @@ public final class DialogueScreen extends Screen {
                 if (scene.choices().size() != 1 || scene.choices().get(0).ends()
                         || skippedScenes++ >= MAX_SKIPPED_SCENES) {
                     skipping = false;
-                    page = pageCount() - 1;
+                    turnTo(pageCount() - 1, false);
                     choicesSince = 0;
                 } else {
                     choose(0);
@@ -383,7 +427,7 @@ public final class DialogueScreen extends Screen {
     }
 
     private int choiceAt(double mouseX, double mouseY) {
-        if (choicesSince >= 0 && !log.isOpen()) {
+        if (choicesShown() && !log.isOpen()) {
             for (int i = 0; i < layout.choices().size(); i++) {
                 if (layout.choices().get(i).rect().contains(mouseX, mouseY)) {
                     return i;
@@ -405,14 +449,7 @@ public final class DialogueScreen extends Screen {
 
     @Override
     public void render(DrawContext context, int mouseX, int mouseY, float delta) {
-        Image picture = drawBackground(context);
-        if (!scene.dimCharacter()) {
-            drawVeil(context, picture);
-        }
-        drawCharacter(context);
-        if (scene.dimCharacter()) {
-            drawVeil(context, picture);
-        }
+        stage.render(context, scene, layout, width, height, choicesShown());
         drawBox(context, mouseX, mouseY);
         drawChoices(context, waiting() ? chosen : choiceAt(mouseX, mouseY));
         if (log.isOpen()) {
@@ -422,66 +459,6 @@ public final class DialogueScreen extends Screen {
             log.render(context, textRenderer, layout.log(), mouseX, mouseY);
             context.getMatrices().pop();
         }
-    }
-
-    private boolean isPictureBackground() {
-        return switch (scene.background()) {
-            case DialogueScene.BACKGROUND_NONE, DialogueScene.BACKGROUND_DIM, DialogueScene.BACKGROUND_BLACK -> false;
-            default -> true;
-        };
-    }
-
-    private Image drawBackground(DrawContext context) {
-        if (scene.background().equals(DialogueScene.BACKGROUND_BLACK)) {
-            context.fill(0, 0, width, height, 0xFF000000);
-        }
-        Image picture = isPictureBackground() ? images.find(scene.background()) : null;
-        if (picture != null) {
-            // Cover the screen, keep the ratio and cut the edges that stick out.
-            float scale = Math.max(width / (float) picture.width(), height / (float) picture.height());
-            int visibleWidth = Math.min(picture.width(), Math.round(width / scale));
-            int visibleHeight = Math.min(picture.height(), Math.round(height / scale));
-            drawImage(context, picture, new Rect(0, 0, width, height),
-                    (picture.width() - visibleWidth) / 2, (picture.height() - visibleHeight) / 2,
-                    visibleWidth, visibleHeight);
-        }
-        return picture;
-    }
-
-    /** Drawn at most once per frame: always for dim, only behind choices for black and pictures. */
-    private void drawVeil(DrawContext context, Image picture) {
-        boolean black = scene.background().equals(DialogueScene.BACKGROUND_BLACK);
-        float strength = 0;
-        if (scene.background().equals(DialogueScene.BACKGROUND_DIM)) {
-            strength = 1;
-        } else if ((black || picture != null) && choicesSince >= 0 && !layout.choices().isEmpty()) {
-            strength = MathHelper.clamp((Util.getMeasuringTimeMs() - choicesSince) / (float) VEIL_FADE_MS, 0, 1);
-        }
-        if (strength > 0) {
-            context.fill(0, 0, width, height, withAlpha(black ? 0 : VEIL_COLOR, Math.round(VEIL_ALPHA * strength)));
-        }
-    }
-
-    private void drawCharacter(DrawContext context) {
-        Image image = scene.image() == null ? null : images.find(scene.image());
-        if (image == null) {
-            return;
-        }
-        int fullHeight = Math.min(height - 6, 380);
-        int fullWidth = Math.round(fullHeight * image.width() / (float) image.height());
-        int top = height - fullHeight;
-        int visible = layout.box().y() - top;
-        drawImage(context, image, new Rect(layout.box().right() - fullWidth + 2, top, fullWidth, visible),
-                0, 0, image.width(), Math.round(image.height() * visible / (float) fullHeight));
-    }
-
-    private void drawImage(DrawContext context, Image image, Rect target, int u, int v, int regionWidth,
-                           int regionHeight) {
-        client.getTextureManager().getTexture(image.texture()).setFilter(true, false);
-        RenderSystem.enableBlend();
-        context.drawTexture(image.texture(), target.x(), target.y(), target.w(), target.h(), u, v,
-                regionWidth, regionHeight, image.width(), image.height());
-        RenderSystem.disableBlend();
     }
 
     private void drawBox(DrawContext context, int mouseX, int mouseY) {
@@ -498,10 +475,13 @@ public final class DialogueScreen extends Screen {
             context.drawText(textRenderer, DialogueText.parse(scene.speaker()), name.x() + 8, name.y() + 4,
                     COLOR_GOLD, true);
         }
+        long letters = lettersShown();
         List<StringVisitable> visible = pageLines();
-        for (int i = 0; i < visible.size(); i++) {
-            context.drawText(textRenderer, Language.getInstance().reorder(visible.get(i)), layout.text().x(),
+        for (int i = 0; i < visible.size() && letters > 0; i++) {
+            context.drawText(textRenderer, firstLetters(visible.get(i), letters), layout.text().x(),
                     layout.text().y() + i * DialogueLayout.LINE_HEIGHT + 1, 0xFFFFFFFF, true);
+            String line = visible.get(i).getString();
+            letters -= line.codePointCount(0, line.length());
         }
 
         boolean buttons = !log.isOpen();
@@ -510,16 +490,30 @@ public final class DialogueScreen extends Screen {
         drawButton(context, textRenderer, layout.skipButton(), Text.translatable("dialogue.ultirpg.skip"),
                 buttons && layout.skipButton().contains(mouseX, mouseY));
 
-        boolean clickToContinue = !onLastPage() || (layout.choices().isEmpty() && !waiting());
-        if (clickToContinue && Util.getMeasuringTimeMs() / 500 % 2 == 0) {
-            String hint = pageCount() > 1 ? "▼ " + (page + 1) + "/" + pageCount() : "▼";
-            context.drawText(textRenderer, hint, layout.logButton().x() - 6 - textRenderer.getWidth(hint),
-                    layout.logButton().y() + 2, COLOR_GOLD, true);
+        boolean clickToContinue = !isTyping() && (!onLastPage() || layout.choices().isEmpty() && !waiting());
+        if (clickToContinue) {
+            int arrowX = layout.hintRight() - textRenderer.getWidth("▼");
+            if (Util.getMeasuringTimeMs() / 500 % 2 == 0) {
+                context.drawText(textRenderer, "▼", arrowX, layout.hintY(), COLOR_GOLD, true);
+            }
+            if (pageCount() > 1) {
+                String progress = (page + 1) + "/" + pageCount();
+                context.drawText(textRenderer, progress, arrowX - 5 - textRenderer.getWidth(progress), layout.hintY(),
+                        COLOR_GOLD, true);
+            }
         }
     }
 
+    private static OrderedText firstLetters(StringVisitable line, long count) {
+        OrderedText whole = Language.getInstance().reorder(line);
+        return visitor -> {
+            long[] left = {count}; // the shadow and the text each visit once
+            return whole.accept((index, style, letter) -> left[0]-- > 0 && visitor.accept(index, style, letter));
+        };
+    }
+
     private void drawChoices(DrawContext context, int highlighted) {
-        if (choicesSince < 0) {
+        if (!choicesShown()) {
             return;
         }
         for (int i = 0; i < layout.choices().size(); i++) {

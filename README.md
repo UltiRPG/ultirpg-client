@@ -18,18 +18,25 @@ Ultimate RPG 서버용 **Fabric 1.21.1 클라이언트 전용** 커스텀 스킬
 | C2S `ultirpg:skill_key` | `byte slotIndex` (`0~4`) + `byte actionType` (`0/1/2`) | [SkillKeyPayload.java](src/main/java/com/ultirpg/client/network/SkillKeyPayload.java) |
 | C2S `ultirpg:menu_key` | `byte menuIndex` (`0~4`) | [MenuKeyPayload.java](src/main/java/com/ultirpg/client/network/MenuKeyPayload.java) |
 | S2C `ultirpg:skill_hud` | `version(1)` + `flags` + 6슬롯(아이콘 ID, CMD, 남은/총 쿨타임 ms, 마나·패시브 상태) | [SkillHudPayload.java](src/main/java/com/ultirpg/client/network/SkillHudPayload.java) |
-| S2C `ultirpg:dialogue` | `type`(0 열기, 1 갱신, 2 종료) + 세션 + 화면 번호 + 화자, 대사, 배경, 그림, 선택지 | [DialoguePayload.java](src/main/java/com/ultirpg/client/network/DialoguePayload.java) |
-| S2C `ultirpg:dialogue` | `type`(3 이미지 목록) + HTTPS 폴더 주소 + 이미지별 ID, SHA-256, 바이트 수 | [DialoguePayload.java](src/main/java/com/ultirpg/client/network/DialoguePayload.java) |
-| C2S `ultirpg:dialogue` | `type`(0 버전, 1 답변, 2 닫기) + 버전 또는 세션 + 답변이면 화면 번호와 선택지 ID | [DialogueReplyPayload.java](src/main/java/com/ultirpg/client/network/DialogueReplyPayload.java) |
+| S2C `ultirpg:dialogue` | `type`(0 열기, 1 갱신, 2 종료) + 세션 + 화면 번호 + 화자, 대사, 배경, 캐릭터 가려짐, 삽화, 자리별 그림(왼쪽·가운데·오른쪽), 강조할 자리, 선택지 | [DialoguePayload.java](src/main/java/com/ultirpg/client/network/DialoguePayload.java) |
+| S2C `ultirpg:dialogue` | `type`(3 이미지 목록) + 이미지별 ID, SHA-256, 바이트 수 / `type`(4 이미지 조각) + SHA-256, 파일 안의 위치, 내용 | [DialoguePayload.java](src/main/java/com/ultirpg/client/network/DialoguePayload.java) |
+| C2S `ultirpg:dialogue` | `type`(0 버전, 1 답변, 2 닫기) + 버전 또는 세션 + 답변이면 화면 번호와 선택지 ID / `type`(3 조각 요청) + SHA-256, 위치, 급한지 | [DialogueReplyPayload.java](src/main/java/com/ultirpg/client/network/DialogueReplyPayload.java) |
 
 대화 패킷의 형식을 바꾸면 `DialogueReplyPayload.PROTOCOL_VERSION`과 코어의 `DialogueChannel.VERSION`을 함께 올립니다. 두 버전이 다르면 서버는 기존 BetonQuest 대화를 씁니다.
 
+## 대화 화면
+
+- [DialogueScreen](src/main/java/com/ultirpg/client/dialogue/DialogueScreen.java): 대화창, 타이핑, 선택지, 키 입력, 스킵, 로그
+- [DialogueStage](src/main/java/com/ultirpg/client/dialogue/DialogueStage.java): 대화창 뒤의 배경, 삽화, 회색 막, 캐릭터와 그 전환. 값마다 지금 대사의 목표로 다가가므로 움직이는 도중에 대사가 바뀌어도 튀지 않습니다. 회색과 투명도는 [dialogue_picture 셰이더](src/main/resources/assets/ultirpg-client/shaders/core/dialogue_picture.fsh)가 처리합니다.
+- [ProfileHud](src/main/java/com/ultirpg/client/dialogue/ProfileHud.java): 대화창이 열려 있는 동안 서버 HUD에서 프로필만 숨깁니다. 서버의 HUD는 보스바 제목 하나에 모두 들어 있어, 글꼴 이름이 `hud_profile_hud_`로 시작하는 부분만 건너뜁니다.
+
 ## 대화 이미지
 
-[DialogueImageStore](src/main/java/com/ultirpg/client/dialogue/DialogueImageStore.java)가 서버의 목록을 받아 없거나 바뀐 PNG만 `<주소><해시>.png`에서 내려받고, 게임 폴더의 `ultirpg-client/dialogue-images`에 저장합니다. HTTPS 주소만 쓰며 받은 파일의 크기와 해시가 목록과 다르면 버립니다. 그림이 없거나 늦어도 대화는 먼저 열리고, 그림은 도착하면 나타납니다.
+[DialogueImageStore](src/main/java/com/ultirpg/client/dialogue/DialogueImageStore.java)가 서버의 목록을 받아 없거나 바뀐 PNG만 게임 접속으로 받아 게임 폴더의 `ultirpg-client/dialogue-images`에 저장합니다. 웹 주소나 따로 여는 포트는 없습니다. 받은 파일의 크기와 해시가 목록과 다르면 버립니다. 그림이 없거나 늦어도 대화는 먼저 열리고, 그림은 도착하면 나타납니다.
 
-- 한도: 한 장 8MB, 한 변 4096픽셀, 전체 512MB. 코어의 `DialogueAssets`와 같은 값입니다.
-- 실패한 그림은 1분 뒤 대화에서 다시 필요할 때, 또는 서버가 목록을 다시 보낼 때 다시 받습니다.
+- 32KB 조각을 한 번에 2개까지만 요청하고, 받으면 다음 조각을 요청합니다. 열린 대화에 나오는 그림을 먼저 받습니다. 속도는 서버가 정합니다.
+- 한도: 한 장 8MB, 한 변 4096픽셀, 전체 256MB. 코어의 `DialogueAssets`와 같은 값입니다.
+- 30초 동안 답이 없거나 내용이 틀리면 실패로 처리합니다. 실패한 그림은 1분 뒤 대화에서 다시 필요할 때, 또는 서버가 목록을 다시 보낼 때 다시 받습니다.
 - 목록에서 빠진 파일은 30일 뒤에 지웁니다.
 
 ## 슬롯 프레임 텍스처 커스터마이징

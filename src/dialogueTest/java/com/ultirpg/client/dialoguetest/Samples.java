@@ -4,6 +4,7 @@ import com.ultirpg.client.dialogue.DialogueHandler;
 import com.ultirpg.client.dialogue.DialogueImages;
 import com.ultirpg.client.dialogue.DialogueScene;
 import com.ultirpg.client.dialogue.DialogueScene.Choice;
+import com.ultirpg.client.dialogue.DialogueScene.Place;
 import com.ultirpg.client.dialogue.DialogueScreen;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.texture.NativeImage;
@@ -64,7 +65,8 @@ final class Samples {
 
     private static void add(String id, String image, String background, String text, List<Choice> choices,
                             String... next) {
-        STEPS.put(id, new Step(new DialogueScene("시험용 인물", text, choices, background, false, image), List.of(next)));
+        STEPS.put(id, new Step(new DialogueScene("시험용 인물", text, choices, background, false, "",
+                image == null ? Map.of() : Map.of(Place.RIGHT, image), null), List.of(next)));
     }
 
     /** Plays the samples locally, answering the way the server will. */
@@ -74,12 +76,18 @@ final class Samples {
         /** Keeps the answer pending, as a slow server would. */
         boolean hold;
         DialogueScreen screen;
+        /** Replaces the normal answer of the owner. */
+        Runnable reply;
         private Step step;
 
         static Player open(DialogueScene scene, List<String> next) {
+            return open(scene, next, Samples::image);
+        }
+
+        static Player open(DialogueScene scene, List<String> next, DialogueImages images) {
             Player player = new Player();
             player.step = new Step(scene, next);
-            player.screen = new DialogueScreen(scene, player, Samples::image);
+            player.screen = new DialogueScreen(scene, player, images);
             MinecraftClient.getInstance().setScreen(player.screen);
             return player;
         }
@@ -92,6 +100,10 @@ final class Samples {
         @Override
         public void choose(int index) {
             answers.add(index);
+            if (reply != null) {
+                reply.run();
+                return;
+            }
             if (!hold) {
                 reply();
             }

@@ -1,23 +1,31 @@
 package com.ultirpg.client.dialogue;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * One dialogue screen as sent by its owner. The mod itself ships no lines or images.
  *
  * @param background   {@code none}, {@code dim}, {@code black} or an image ID
- * @param dimCharacter draws the character below the veil instead of above it
- * @param image        character image ID, or null when the scene has no picture
+ * @param dimCharacter draws the characters below the veil instead of above it
+ * @param picture      image ID of an illustration shown whole instead of the background, or empty
+ * @param characters   character image ID per place, without the empty places
+ * @param speaking     place of the character to emphasise, or null to show everyone alike
  * @param choices      empty on the last screen, which the player only dismisses
  */
 public record DialogueScene(String speaker, String text, List<Choice> choices,
-                            String background, boolean dimCharacter, String image) {
+                            String background, boolean dimCharacter, String picture, Map<Place, String> characters,
+                            Place speaking) {
 
     public static final String BACKGROUND_NONE = "none";
     public static final String BACKGROUND_DIM = "dim";
     public static final String BACKGROUND_BLACK = "black";
 
+    /** Where a character stands. The protocol uses this order. */
+    public enum Place { LEFT, CENTER, RIGHT }
+
     public DialogueScene {
+        characters = Map.copyOf(characters);
         choices = List.copyOf(choices);
         background = background == null ? BACKGROUND_NONE : background;
     }

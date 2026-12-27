@@ -19,7 +19,8 @@ import java.util.List;
 public final class DialogueClient {
 
     private final DialogueImageStore images = new DialogueImageStore(
-            FabricLoader.getInstance().getGameDir().resolve("ultirpg-client/dialogue-images"));
+            FabricLoader.getInstance().getGameDir().resolve("ultirpg-client/dialogue-images"),
+            (hash, offset, urgent) -> send(DialogueReplyPayload.get(hash, offset, urgent)));
     /** The dialogue the server is still running, or null. */
     private Session current;
 
@@ -30,6 +31,8 @@ public final class DialogueClient {
         PayloadTypeRegistry.playC2S().register(DialogueReplyPayload.ID, DialogueReplyPayload.CODEC);
         PayloadTypeRegistry.playS2C().register(DialoguePayload.ID, DialoguePayload.CODEC);
 
+        DialogueStage.registerShader();
+
         DialogueClient dialogues = new DialogueClient();
         // The server announces its channels right after joining. Older servers never announce this one.
         C2SPlayChannelEvents.REGISTER.register((handler, sender, client, channels) -> {
@@ -39,13 +42,18 @@ public final class DialogueClient {
         });
         ClientPlayNetworking.registerGlobalReceiver(DialoguePayload.ID, (payload, context) ->
                 dialogues.receive(context.client(), payload));
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> dialogues.current = null);
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> client.execute(() -> {
+            dialogues.current = null;
+            dialogues.images.disconnected();
+        }));
         ClientTickEvents.END_CLIENT_TICK.register(client -> dialogues.images.tick());
     }
 
     private void receive(MinecraftClient client, DialoguePayload payload) {
         if (payload.type() == DialoguePayload.IMAGES) {
             images.update(payload.images());
+        } else if (payload.type() == DialoguePayload.PIECE) {
+            images.receive(payload.piece().hash(), payload.piece().offset(), payload.piece().content());
         } else if (payload.type() == DialoguePayload.OPEN) {
             if (client.currentScreen instanceof HandledScreen<?>) {
                 client.player.closeHandledScreen(); // also tells the server, which setScreen alone would not

@@ -12,9 +12,6 @@ import net.minecraft.util.Util;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.net.HttpURLConnection;
-import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -23,29 +20,26 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
-import java.util.concurrent.BlockingDeque;
-import java.util.concurrent.LinkedBlockingDeque;
+import java.util.Set;
+import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 
 /**
- * Keeps the server's dialogue images on disk, named by content hash, so only new or changed ones are downloaded.
+ * Keeps the server's dialogue images on disk, named by content hash, so only new or changed ones are transferred.
+ * They arrive over the game connection in small pieces. Only a few pieces are asked for at a time, so on a slow
+ * connection the pictures wait instead of the game.
  * A missing image never holds up a dialogue: {@link #find} returns null until the picture is ready.
  * Public methods belong to the client thread. The limits match DialogueAssets in the core plugin.
  */
 public final class DialogueImageStore implements DialogueImages {
-
-    /**
-     * @param address HTTPS folder ending in a slash. Each image is at {@code <hash>.png} below it
-     */
-    public record Listing(String address, List<Item> items) {
-    }
 
     /**
      * @param hash SHA-256 of the file as lowercase hex
@@ -53,21 +47,35 @@ public final class DialogueImageStore implements DialogueImages {
     public record Item(String id, String hash, int size) {
     }
 
+    /** Asks the server for the piece of a file that starts at the offset. */
+    @FunctionalInterface
+    public interface Source {
+        /**
+         * @param urgent a dialogue is showing the image right now
+         */
+        void request(String hash, int offset, boolean urgent);
+    }
+
+    /** Same as DialogueImageSender.PIECE_BYTES in the core plugin. */
+    public static final int PIECE_BYTES = 32 << 10;
+
     private static final int MAX_BYTES = 8 << 20;
     private static final int MAX_SIDE = 4096;
-    private static final long MAX_TOTAL_BYTES = 512L << 20;
+    private static final long MAX_TOTAL_BYTES = 256L << 20;
 
-    private static final int WORKERS = 3;
-    private static final int CONNECT_TIMEOUT_MS = 10_000;
-    private static final int READ_TIMEOUT_MS = 15_000;
+    private static final int PIECES_AT_ONCE = 2;
+    private static final int SILENCE_MS = 30_000;
     private static final int RETRY_MS = 60_000;
+    /** An open dialogue looks for its images every frame. */
+    private static final int WANTED_MS = 500;
     private static final int UNUSED_TEXTURE_MS = 30_000;
     private static final Duration UNLISTED_FILE_AGE = Duration.ofDays(30);
 
     private enum State {
-        /** Waiting for, or being handled by, a worker. */
-        QUEUED,
-        /** On disk. */
+        /** Being looked up on, or written to, the disk. */
+        ON_DISK_THREAD,
+        /** In {@link #fetching}. */
+        FETCHING,
         STORED,
         /** Tried again after a pause, but only when a dialogue asks for the image. */
         FAILED,
@@ -77,16 +85,28 @@ public final class DialogueImageStore implements DialogueImages {
 
     private static final class Entry {
         private final Item item;
-        private final URI source;
-        private volatile State state = State.QUEUED;
-        private volatile long retryAt;
-        private boolean wanted;
+        private State state;
+        private long retryAt;
+        /** When a dialogue last looked for the image. */
+        private long wantedAt = -WANTED_MS;
         private boolean reloaded;
+        /** Null until the first piece is asked for. */
+        private byte[] body;
+        private int asked;
+        private int received;
 
-        Entry(Item item, URI source) {
+        Entry(Item item) {
             this.item = item;
-            this.source = source;
         }
+
+        void restart() {
+            body = null;
+            asked = 0;
+            received = 0;
+        }
+    }
+
+    private record Piece(String hash, int offset) {
     }
 
     private static final class Texture {
@@ -95,69 +115,77 @@ public final class DialogueImageStore implements DialogueImages {
     }
 
     private final Path folder;
+    private final Source source;
     private Map<String, Entry> entries = Map.of();
     /** Loaded or loading, by hash. */
     private final Map<String, Texture> textures = new HashMap<>();
 
-    private final BlockingDeque<Entry> queue = new LinkedBlockingDeque<>();
-    private final ThreadPoolExecutor workers;
-    private final AtomicInteger unfinished = new AtomicInteger();
-    private final AtomicInteger cached = new AtomicInteger();
-    private final AtomicInteger downloaded = new AtomicInteger();
-    private final AtomicInteger failed = new AtomicInteger();
+    private boolean connected;
+    /** Incomplete images in the order of the list. */
+    private final List<Entry> fetching = new ArrayList<>();
+    /** Asked for but not here yet. */
+    private final Set<Piece> pending = new HashSet<>();
+    private long lastPieceAt;
 
-    public DialogueImageStore(Path folder) {
+    private final ThreadPoolExecutor disk;
+    private int unfinished;
+    private int cached;
+    private int downloaded;
+    private int failed;
+
+    public DialogueImageStore(Path folder, Source source) {
         this.folder = folder;
-        workers = new ThreadPoolExecutor(WORKERS, WORKERS, 10, TimeUnit.SECONDS, new LinkedBlockingDeque<>(), task -> {
+        this.source = source;
+        disk = new ThreadPoolExecutor(1, 1, 10, TimeUnit.SECONDS, new LinkedBlockingQueue<>(), task -> {
             Thread thread = new Thread(task, "ultirpg-dialogue-images");
             thread.setDaemon(true);
             return thread;
         });
-        workers.allowCoreThreadTimeOut(true);
+        disk.allowCoreThreadTimeOut(true);
     }
 
     // ---- client thread
 
-    /** Takes over the server's list and starts fetching whatever is not on disk yet. */
-    public void update(Listing listing) {
-        URI address = httpsFolder(listing.address());
+    /** Takes over the server's list and starts fetching whatever is not on disk yet, in the order of the list. */
+    public void update(List<Item> items) {
         Map<String, Entry> known = new HashMap<>();
         entries.values().forEach(entry -> known.put(entry.item.hash(), entry));
         Map<String, Entry> next = new HashMap<>();
         long total = 0;
-        for (Item item : address == null ? List.<Item>of() : listing.items()) {
+        connected = true;
+        for (Item item : items) {
             total += item.size();
             if (item.size() <= 0 || item.size() > MAX_BYTES || total > MAX_TOTAL_BYTES) {
                 UltiRpgClientMod.LOGGER.warn("Dialogue image {} is over the size limit", item.id());
                 total -= item.size();
                 continue;
             }
-            URI source = address.resolve(item.hash() + ".png");
             Entry entry = known.get(item.hash());
-            if (entry == null || entry.state == State.FAILED || !entry.source.equals(source)) {
-                entry = new Entry(item, source);
+            if (entry == null || entry.state == State.FAILED) {
+                entry = new Entry(item);
                 known.put(item.hash(), entry);
-                enqueue(entry, false);
+                lookUp(entry);
             }
             next.put(item.id(), entry);
         }
         entries = next;
+        // The server no longer has these, so it would not answer.
+        fetching.removeIf(entry -> {
+            boolean dropped = !next.containsValue(entry);
+            if (dropped) {
+                forgetPending(entry);
+                unfinished--;
+            }
+            return dropped;
+        });
+        requestPieces();
     }
 
-    private static URI httpsFolder(String address) {
-        if (address.isEmpty()) {
-            return null;
-        }
-        try {
-            URI uri = URI.create(address);
-            if ("https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null) {
-                return uri;
-            }
-        } catch (IllegalArgumentException ignored) {
-            // reported below
-        }
-        UltiRpgClientMod.LOGGER.warn("Ignoring dialogue images: not an HTTPS address");
-        return null;
+    /** Half an image is not kept. The rest continues with the next list. */
+    public void disconnected() {
+        connected = false;
+        pending.clear();
+        fetching.forEach(Entry::restart);
     }
 
     @Override
@@ -166,32 +194,129 @@ public final class DialogueImageStore implements DialogueImages {
         if (entry == null) {
             return null;
         }
+        entry.wantedAt = Util.getMeasuringTimeMs();
         switch (entry.state) {
             case STORED -> {
                 return texture(entry);
             }
-            case QUEUED -> {
-                if (!entry.wanted) {
-                    entry.wanted = true;
-                    if (queue.remove(entry)) {
-                        queue.addFirst(entry);
-                        workers.execute(this::work); // the one meant for it may have found the queue empty just now
-                    }
-                }
-            }
             case FAILED -> {
-                if (Util.getMeasuringTimeMs() >= entry.retryAt) {
-                    enqueue(entry, true);
+                if (entry.wantedAt >= entry.retryAt) {
+                    lookUp(entry);
                 }
             }
-            case UNUSABLE -> { }
+            case ON_DISK_THREAD, FETCHING, UNUSABLE -> { }
         }
         return null;
     }
 
-    /** Frees textures no dialogue has shown for a while. */
+    public void receive(String hash, int offset, byte[] piece) {
+        if (!pending.remove(new Piece(hash, offset))) {
+            return; // of an image that has been replaced, or too late
+        }
+        lastPieceAt = Util.getMeasuringTimeMs();
+        Entry entry = fetching.stream().filter(candidate -> candidate.item.hash().equals(hash)).findFirst().orElseThrow();
+        if (piece.length != Math.min(PIECE_BYTES, entry.item.size() - offset)) {
+            stopFetching(entry, "wrong piece of " + piece.length + " bytes");
+        } else {
+            System.arraycopy(piece, 0, entry.body, offset, piece.length);
+            entry.received += piece.length;
+            if (entry.received == entry.item.size()) {
+                byte[] body = entry.body;
+                fetching.remove(entry);
+                entry.restart();
+                entry.state = State.ON_DISK_THREAD;
+                disk.execute(() -> store(entry, body));
+            }
+        }
+        requestPieces();
+    }
+
+    /** What an open dialogue shows comes first, then the order of the list. */
+    private void requestPieces() {
+        long now = Util.getMeasuringTimeMs();
+        for (boolean urgent : new boolean[]{true, false}) {
+            for (Entry entry : fetching) {
+                if (now - entry.wantedAt < WANTED_MS == urgent) {
+                    requestPieces(entry, urgent, now);
+                }
+            }
+        }
+    }
+
+    private void requestPieces(Entry entry, boolean urgent, long now) {
+        while (connected && pending.size() < PIECES_AT_ONCE && entry.asked < entry.item.size()) {
+            if (pending.isEmpty()) {
+                lastPieceAt = now;
+            }
+            if (entry.body == null) {
+                entry.body = new byte[entry.item.size()];
+            }
+            pending.add(new Piece(entry.item.hash(), entry.asked));
+            source.request(entry.item.hash(), entry.asked, urgent);
+            entry.asked += PIECE_BYTES;
+        }
+    }
+
+    private void forgetPending(Entry entry) {
+        pending.removeIf(piece -> piece.hash().equals(entry.item.hash()));
+    }
+
+    private void stopFetching(Entry entry, String reason) {
+        fetching.remove(entry);
+        forgetPending(entry);
+        entry.restart();
+        fail(entry, reason);
+    }
+
+    private void fail(Entry entry, String reason) {
+        UltiRpgClientMod.LOGGER.warn("Cannot get dialogue image {}: {}", entry.item.id(), reason);
+        entry.retryAt = Util.getMeasuringTimeMs() + RETRY_MS;
+        entry.state = State.FAILED;
+        failed++;
+        finished();
+    }
+
+    private void finished() {
+        if (--unfinished == 0) {
+            UltiRpgClientMod.LOGGER.info("Dialogue images: {} cached, {} downloaded, {} failed", cached, downloaded, failed);
+            cached = 0;
+            downloaded = 0;
+            failed = 0;
+            disk.execute(this::removeUnlisted);
+        }
+    }
+
+    private void lookUp(Entry entry) {
+        entry.state = State.ON_DISK_THREAD;
+        unfinished++;
+        disk.execute(() -> {
+            boolean stored = isStored(entry);
+            MinecraftClient.getInstance().execute(() -> {
+                if (stored) {
+                    entry.state = State.STORED;
+                    cached++;
+                    finished();
+                } else if (entries.containsValue(entry)) {
+                    entry.state = State.FETCHING;
+                    fetching.add(entry);
+                    requestPieces();
+                } else {
+                    unfinished--; // replaced meanwhile
+                }
+            });
+        });
+    }
+
+    /** Gives up on a silent server and frees textures no dialogue has shown for a while. */
     public void tick() {
         long now = Util.getMeasuringTimeMs();
+        if (!pending.isEmpty() && now - lastPieceAt > SILENCE_MS) {
+            Set<String> silent = new HashSet<>();
+            pending.forEach(piece -> silent.add(piece.hash()));
+            fetching.stream().filter(entry -> silent.contains(entry.item.hash())).toList()
+                    .forEach(entry -> stopFetching(entry, "no answer"));
+        }
+        requestPieces();
         textures.values().removeIf(texture -> {
             boolean unused = texture.image != null && now - texture.lastUsed > UNUSED_TEXTURE_MS;
             if (unused) {
@@ -199,17 +324,6 @@ public final class DialogueImageStore implements DialogueImages {
             }
             return unused;
         });
-    }
-
-    private void enqueue(Entry entry, boolean first) {
-        entry.state = State.QUEUED;
-        unfinished.incrementAndGet();
-        if (first) {
-            queue.addFirst(entry);
-        } else {
-            queue.addLast(entry);
-        }
-        workers.execute(this::work);
     }
 
     private Image texture(Entry entry) {
@@ -248,8 +362,10 @@ public final class DialogueImageStore implements DialogueImages {
                 client.execute(() -> register(entry, pixels));
             } catch (IOException | RuntimeException error) {
                 UltiRpgClientMod.LOGGER.warn("Cannot show dialogue image {}: {}", entry.item.id(), error.toString());
-                entry.state = State.UNUSABLE;
-                client.execute(() -> textures.remove(entry.item.hash()));
+                client.execute(() -> {
+                    textures.remove(entry.item.hash());
+                    entry.state = State.UNUSABLE;
+                });
             }
         } catch (IOException error) {
             UltiRpgClientMod.LOGGER.warn("Fetching dialogue image {} again: {}", entry.item.id(), error.toString());
@@ -267,33 +383,18 @@ public final class DialogueImageStore implements DialogueImages {
         if (size.width() <= 0 || size.height() <= 0 || size.width() > MAX_SIDE || size.height() > MAX_SIDE) {
             throw new IOException(size.width() + "x" + size.height() + " pixels");
         }
-        return NativeImage.read(new ByteArrayInputStream(png));
+        NativeImage pixels = NativeImage.read(new ByteArrayInputStream(png));
+        pixels.apply(DialogueImageStore::premultiply);
+        return pixels;
     }
 
-    private void work() {
-        Entry entry = queue.pollFirst();
-        if (entry == null) {
-            return;
+    private static int premultiply(int color) {
+        int alpha = color >>> 24;
+        int result = alpha << 24;
+        for (int shift = 0; shift < 24; shift += 8) {
+            result |= ((color >> shift & 0xFF) * alpha + 127) / 255 << shift;
         }
-        try {
-            if (isStored(entry)) {
-                cached.incrementAndGet();
-            } else {
-                store(entry, download(entry));
-                downloaded.incrementAndGet();
-            }
-            entry.state = State.STORED;
-        } catch (IOException | RuntimeException error) {
-            UltiRpgClientMod.LOGGER.warn("Cannot get dialogue image {}: {}", entry.item.id(), error.toString());
-            failed.incrementAndGet();
-            entry.retryAt = Util.getMeasuringTimeMs() + RETRY_MS;
-            entry.state = State.FAILED;
-        }
-        if (unfinished.decrementAndGet() == 0) {
-            UltiRpgClientMod.LOGGER.info("Dialogue images: {} cached, {} downloaded, {} failed",
-                    cached.getAndSet(0), downloaded.getAndSet(0), failed.getAndSet(0));
-            removeUnlisted();
-        }
+        return result;
     }
 
     private Path file(Entry entry) {
@@ -317,33 +418,6 @@ public final class DialogueImageStore implements DialogueImages {
         return true;
     }
 
-    private static byte[] download(Entry entry) throws IOException {
-        // Follows redirects, but never from HTTPS to HTTP.
-        HttpURLConnection connection = (HttpURLConnection) entry.source.toURL().openConnection();
-        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        connection.setReadTimeout(READ_TIMEOUT_MS);
-        connection.setUseCaches(false);
-        try {
-            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-                throw new IOException("HTTP " + connection.getResponseCode());
-            }
-            byte[] body;
-            try (InputStream in = connection.getInputStream()) {
-                body = in.readNBytes(entry.item.size() + 1);
-                if (body.length > entry.item.size()) {
-                    connection.disconnect(); // closing alone may read on to reuse the connection
-                }
-            }
-            if (!matches(body, entry.item)) {
-                throw new IOException("The file differs from the server's list");
-            }
-            return body;
-        } catch (IOException error) {
-            connection.disconnect();
-            throw error;
-        }
-    }
-
     private static boolean matches(byte[] file, Item item) {
         try {
             return file.length == item.size() && HexFormat.of()
@@ -353,7 +427,30 @@ public final class DialogueImageStore implements DialogueImages {
         }
     }
 
-    private void store(Entry entry, byte[] png) throws IOException {
+    private void store(Entry entry, byte[] png) {
+        String problem = null;
+        try {
+            if (matches(png, entry.item)) {
+                write(entry, png);
+            } else {
+                problem = "the file differs from the server's list";
+            }
+        } catch (IOException error) {
+            problem = error.toString();
+        }
+        String reason = problem;
+        MinecraftClient.getInstance().execute(() -> {
+            if (reason == null) {
+                entry.state = State.STORED;
+                downloaded++;
+                finished();
+            } else {
+                fail(entry, reason);
+            }
+        });
+    }
+
+    private void write(Entry entry, byte[] png) throws IOException {
         Files.createDirectories(folder);
         Path part = Files.createTempFile(folder, "", ".tmp");
         try {

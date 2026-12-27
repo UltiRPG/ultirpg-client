@@ -62,9 +62,14 @@ class ServerChecks {
             }
             client.setScreen(null);
         });
-        command("execute in minecraft:rpg run minecraft:tp @s " + npcPosition.x + " " + npcPosition.y + " " + npcPosition.z);
+        command("execute in minecraft:" + world() + " run minecraft:tp @s " + npcPosition.x + " " + npcPosition.y + " " + npcPosition.z);
         Checks.pause(3000);
         waitLong(() -> npc() != null);
+    }
+
+    /** The world the NPC is in. */
+    String world() {
+        return "rpg";
     }
 
     void waitLong(java.util.function.BooleanSupplier condition) {
@@ -81,6 +86,7 @@ class ServerChecks {
     Entity npc() {
         return StreamSupport.stream(client.world.getEntities().spliterator(), false)
                 .filter(entity -> entity != client.player && entity.getPos().distanceTo(npcPosition) < 1.2)
+                .filter(entity -> !entity.getName().getString().startsWith("T4")) // other test players stand here too
                 .min(Comparator.comparing(entity -> !(entity instanceof PlayerEntity))).orElse(null);
     }
 
@@ -93,7 +99,7 @@ class ServerChecks {
         clickNpc();
         game.waitFor(() -> client.currentScreen instanceof DialogueScreen);
         DialogueScreen screen = game.on(() -> (DialogueScreen) client.currentScreen);
-        game.waitFor(screen::choicesSettled);
+        game.settle(screen);
         return screen;
     }
 
@@ -151,17 +157,20 @@ class ServerChecks {
         game.check("숫자 키를 연타해도 지급 1개", () -> dolls() == before + 1);
         int pages = game.on(screen::pageCount);
         for (int i = 1; i < pages; i++) {
+            game.reveal(screen);
             game.press(GLFW.GLFW_KEY_SPACE);
         }
-        game.waitFor(screen::choicesSettled);
+        game.settle(screen);
         game.check("긴 대사가 여러 쪽이고 마지막까지 보임", pages > 1 && game.on(() -> Checks.letters(line()))
                 .endsWith("여기가마지막문장입니다."), pages + "쪽");
         game.screenshot("서버-긴대사");
         game.click(game.on(() -> screen.layout().choices().get(0).rect()));
         waitLine("버튼 없이");
+        game.settle(screen);
         game.screenshot("서버-배경black");
         game.press(GLFW.GLFW_KEY_SPACE);
         waitLine("마지막 대사입니다");
+        game.reveal(screen);
         Checks.pause(500);
         game.check("종료가 와도 마지막 대사는 남아 있음", () -> client.currentScreen == screen);
         game.press(GLFW.GLFW_KEY_SPACE);

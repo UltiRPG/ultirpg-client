@@ -1,6 +1,7 @@
 package com.ultirpg.client.dialoguetest;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.logging.LogUtils;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -24,6 +25,9 @@ import net.minecraft.world.gen.WorldPresets;
 import net.minecraft.world.level.LevelInfo;
 import org.lwjgl.glfw.GLFW;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+
 /**
  * Opens a flat test world. {@code /대화시험 <장면>} shows a sample; with a check folder every check runs instead.
  * With a server address it joins that server and checks the real connection.
@@ -32,9 +36,12 @@ public final class DialogueTestMod implements ClientModInitializer {
 
     static final String CHECK_FOLDER = System.getProperty("ultirpg.dialogueCheck");
     static final String SERVER = System.getProperty("ultirpg.dialogueServer");
+    /** Optional file that appears once the server is up, so the game can start loading before that. */
+    private static final String SERVER_READY = System.getProperty("ultirpg.dialogueServerReady");
 
     private boolean worldRequested;
     private boolean checksStarted;
+    private int waited;
 
     @Override
     public void onInitializeClient() {
@@ -61,7 +68,8 @@ public final class DialogueTestMod implements ClientModInitializer {
     }
 
     private void tick(MinecraftClient client) {
-        if (client.getOverlay() != null) {
+        if (client.getOverlay() != null || !worldRequested && SERVER_READY != null
+                && !Files.exists(Path.of(SERVER_READY))) {
             return;
         }
         if (!client.options.language.equals("ko_kr")) {
@@ -82,6 +90,8 @@ public final class DialogueTestMod implements ClientModInitializer {
                 && (SERVER != null || client.currentScreen == null)) {
             checksStarted = true;
             new Checks(client).start();
+        } else if (!worldRequested && ++waited % 100 == 0) {
+            LogUtils.getLogger().warn("Still waiting for the title screen: {}", client.currentScreen);
         }
     }
 

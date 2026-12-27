@@ -5,6 +5,7 @@ import com.ultirpg.client.dialogue.DialogueLayout.ChoiceBox;
 import com.ultirpg.client.dialogue.DialogueLayout.Rect;
 import com.ultirpg.client.dialogue.DialogueScene;
 import com.ultirpg.client.dialogue.DialogueScene.Choice;
+import com.ultirpg.client.dialogue.DialogueScene.Place;
 import com.ultirpg.client.dialogue.DialogueScreen;
 import com.ultirpg.client.dialogue.DialogueText;
 import com.ultirpg.client.dialoguetest.Samples.Player;
@@ -28,6 +29,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
@@ -175,13 +177,26 @@ final class Checks extends Thread {
     }
 
     private void settle(Player player) {
-        waitFor(() -> player.screen.choicesSettled());
+        settle(player.screen);
+    }
+
+    /** Shows the whole page at once, then waits until nothing on the screen moves any more. */
+    void settle(DialogueScreen screen) {
+        reveal(screen);
+        waitFor(() -> screen.choicesSettled() && screen.isStageStill());
+    }
+
+    void reveal(DialogueScreen screen) {
+        if (on(screen::isTyping)) {
+            press(GLFW.GLFW_KEY_SPACE);
+        }
     }
 
     private void lastPage(Player player) {
         while (on(() -> player.screen.page() < player.screen.pageCount() - 1)) {
             press(GLFW.GLFW_KEY_SPACE);
         }
+        reveal(player.screen);
     }
 
     void closeScreen() {
@@ -215,20 +230,38 @@ final class Checks extends Thread {
                 client.onWindowFocusChanged(true); // the hidden window never gets focus by itself
             });
             if (DialogueTestMod.SERVER != null) {
+                if ("bundle".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                    BundleChecks.runAll(this, folder);
+                    return;
+                }
+                if ("quest".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                    QuestChecks.runAll(this, folder);
+                    return;
+                }
                 (switch (System.getProperty("ultirpg.dialoguePart", "")) {
                     case "sylvia" -> new SylviaChecks(this, folder);
                     case "images", "images-restart" -> new ImageChecks(this, folder);
+                    case "characters" -> new CharacterChecks(this);
+                    case "sylvia-images" -> new SylviaImageChecks(this, folder);
                     default -> new ServerChecks(this);
                 }).run();
                 return;
             }
             if ("images-store".equals(System.getProperty("ultirpg.dialoguePart"))) {
-                new ImageChecks(this, folder).store();
+                new ImageStoreChecks(this, folder).run();
+                return;
+            }
+            if (System.getProperty("ultirpg.dialoguePart", "").startsWith("stage")) {
+                new StageChecks(this).run();
                 return;
             }
             waitFor(() -> client.player.isOnGround());
             run(() -> client.player.setPitch(5));
             pause(1500); // first chunks
+            if ("look".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                look();
+                return;
+            }
             if (part("layout")) {
                 layouts("기본 글꼴");
             }
@@ -296,6 +329,21 @@ final class Checks extends Thread {
         return text.replaceAll("\\s", "");
     }
 
+    /** Checks nothing. Only takes pictures for a quick look at a small change. */
+    private void look() throws java.io.IOException {
+        if (System.getProperty("ultirpg.dialogueFont") != null) {
+            useServerFont(Path.of(System.getProperty("ultirpg.dialogueFont")));
+        }
+        size(1920, 1080, 4);
+        Player player = open("긴대사");
+        reveal(player.screen);
+        while (System.nanoTime() / 1_000_000 / 500 % 2 != 0) {
+            pause(10); // the arrow blinks
+        }
+        screenshot("쪽수");
+        closeScreen();
+    }
+
     private void layouts(String font) throws java.io.IOException {
         for (int[] size : SIZES) {
             size(size[0], size[1], size[2]);
@@ -310,6 +358,7 @@ final class Checks extends Thread {
                 int count = on(() -> player.screen.pageCount());
                 for (int page = 0; page < count; page++) {
                     if (page > 0) {
+                        reveal(player.screen);
                         press(GLFW.GLFW_KEY_SPACE);
                     }
                     shown.append(on(() -> inspectPage(player.screen, problems)));
@@ -329,6 +378,7 @@ final class Checks extends Thread {
             size(size[0], size[1], size[2]);
             for (String id : List.of("긴대사", "그림없음", "선택지5", "긴선택지")) {
                 Player player = open(id);
+                reveal(player.screen);
                 if (!id.equals("긴대사")) {
                     settle(player);
                 }
@@ -350,7 +400,7 @@ final class Checks extends Thread {
                 problems.add("폭 넘침 " + line.getString());
             }
         }
-        if (text.y() + DialogueLayout.LINES_PER_PAGE * DialogueLayout.LINE_HEIGHT > screen.layout().logButton().y()) {
+        if (text.y() + DialogueLayout.LINES_PER_PAGE * DialogueLayout.LINE_HEIGHT > screen.layout().hintY()) {
             problems.add("대사와 버튼 겹침");
         }
         return lines.stream().map(StringVisitable::getString).collect(Collectors.joining());
@@ -429,13 +479,20 @@ final class Checks extends Thread {
         press(GLFW.GLFW_KEY_1);
         check("마지막 쪽 전에는 숫자 키로 답할 수 없음", () -> player.answers.isEmpty() && player.screen.page() == 0);
         press(GLFW.GLFW_KEY_SPACE);
-        check("Space로 한 쪽 넘김", () -> player.screen.page() == 1);
+        check("글자가 나오는 중에 Space를 누르면 그 쪽만 다 보여 줌",
+                () -> player.screen.page() == 0 && !player.screen.isTyping());
+        press(GLFW.GLFW_KEY_SPACE);
+        check("Space로 한 쪽 넘김", () -> player.screen.page() == 1 && player.screen.isTyping());
+        click(on(() -> player.screen.layout().text()));
+        check("글자가 나오는 중에 클릭해도 그 쪽만 다 보여 줌",
+                () -> player.screen.page() == 1 && !player.screen.isTyping());
         click(on(() -> player.screen.layout().text()));
         check("클릭으로 한 쪽 넘김", () -> player.screen.page() == 2);
         String first = on(() -> letters(player.screen.pageLines().get(0).getString()));
         size(1280, 720, 4);
         check("GUI 크기를 바꿔도 읽던 자리 유지", () -> letters(player.screen.pageLines().stream()
                 .map(StringVisitable::getString).collect(Collectors.joining())).contains(first.substring(0, 8)));
+        check("GUI 크기를 바꾸면 그 쪽을 다 보여 줌", () -> !player.screen.isTyping());
         size(1920, 1080, 4);
         check("원래 크기로 돌아오면 같은 쪽", () -> player.screen.page() == 2);
         key(GLFW.GLFW_KEY_SPACE, GLFW.GLFW_PRESS);
@@ -443,7 +500,7 @@ final class Checks extends Thread {
             key(GLFW.GLFW_KEY_SPACE, GLFW.GLFW_REPEAT);
         }
         key(GLFW.GLFW_KEY_SPACE, GLFW.GLFW_RELEASE);
-        check("Space를 누르고 있어도 한 쪽만 넘어감", () -> player.screen.page() == 3);
+        check("Space를 누르고 있어도 한 쪽만 넘어감", () -> player.screen.page() == 3 && player.screen.isTyping());
         lastPage(player);
         size(2560, 1440, 2);
         size(1280, 720, 4);
@@ -463,6 +520,7 @@ final class Checks extends Thread {
                 for (int way = 0; way < 3; way++) {
                     int index = i;
                     Player player = open("선택지5");
+                    reveal(player.screen);
                     press(GLFW.GLFW_KEY_SPACE); // ends the entry animation
                     switch (way) {
                         case 0 -> press(GLFW.GLFW_KEY_1 + i);
@@ -481,6 +539,9 @@ final class Checks extends Thread {
         size(1920, 1080, 4);
         Player early = open("선택지5");
         press(GLFW.GLFW_KEY_3);
+        check("글자가 나오는 중에는 숫자 키를 무시함", () -> early.answers.isEmpty() && early.screen.isTyping());
+        reveal(early.screen);
+        press(GLFW.GLFW_KEY_3);
         check("선택지가 내려오는 중에는 바로 다 보여 주기만 함",
                 () -> early.answers.isEmpty() && early.screen.choicesSettled());
         press(GLFW.GLFW_KEY_6);
@@ -498,15 +559,17 @@ final class Checks extends Thread {
             early.hold = false;
             early.reply();
         });
+        reveal(early.screen);
         press(GLFW.GLFW_KEY_1);
         check("버튼 없는 답변은 숫자 키로 넘어가지 않음", () -> early.answers.size() == 1);
         press(GLFW.GLFW_KEY_SPACE);
         check("버튼 없는 답변은 Space로 넘김", () -> early.answers.equals(List.of(2, 0)));
+        reveal(early.screen);
         check("마지막 화면은 서버가 끝내도 남아 있음", () -> client.currentScreen == early.screen);
         screenshot("마지막화면");
         press(GLFW.GLFW_KEY_SPACE);
-        check("마지막 화면은 Space로 닫히고 종료 알림을 보내지 않음",
-                () -> client.currentScreen == null && early.closed == 0);
+        check("마지막 화면은 Space로 닫히고 그때 종료 알림 1회",
+                () -> client.currentScreen == null && early.closed == 1);
         check("Space로 닫아도 점프 키가 눌리지 않음", () -> !client.options.jumpKey.isPressed());
 
         Player repeat = open("스킵1");
@@ -660,6 +723,7 @@ final class Checks extends Thread {
         }
         int before = chatCount();
         Player player = open("긴대사");
+        reveal(player.screen);
         screenshot("채팅-투명도-1440p");
         run(() -> client.inGameHud.getChatHud().addMessage(Text.literal("[시험 채팅] 대화 중에 온 메시지")));
         lastPage(player);
@@ -668,13 +732,15 @@ final class Checks extends Thread {
         settle(player);
         screenshot("채팅-선택지-1440p");
         press(GLFW.GLFW_KEY_2);
-        press(GLFW.GLFW_KEY_SPACE);
-        press(GLFW.GLFW_KEY_SPACE);
+        for (int i = 0; i < 2; i++) {
+            reveal(player.screen);
+            press(GLFW.GLFW_KEY_SPACE);
+        }
         check("대화를 끝까지 진행함", () -> client.currentScreen == null && player.answers.equals(List.of(0, 1, 0)));
         check("대화는 채팅에 남지 않고 온 메시지만 기록됨", chatCount() == before + 1,
                 before + " → " + chatCount());
         size(1280, 720, 4);
-        open("긴대사");
+        reveal(open("긴대사").screen);
         screenshot("채팅-투명도-720p");
         closeScreen();
         run(() -> client.inGameHud.getChatHud().clear(false));
@@ -686,7 +752,7 @@ final class Checks extends Thread {
             DialogueScene base = Samples.STEPS.get("배경-" + background).scene();
             for (boolean dimCharacter : new boolean[]{false, true}) {
                 Player player = on(() -> Player.open(new DialogueScene(base.speaker(), base.text(), base.choices(),
-                        base.background(), dimCharacter, base.image()), List.of()));
+                        base.background(), dimCharacter, "", base.characters(), null), List.of()));
                 settle(player);
                 pause(250);
                 Rect box = on(() -> player.screen.layout().choices().get(1).rect());
@@ -699,7 +765,7 @@ final class Checks extends Thread {
             }
         }
         Player missing = on(() -> Player.open(new DialogueScene("시험용 인물", "그림 파일이 없는 장면입니다.",
-                Samples.FIVE, null, false, "없는그림"), List.of()));
+                Samples.FIVE, null, false, "", Map.of(Place.RIGHT, "없는그림"), null), List.of()));
         settle(missing);
         screenshot("그림파일-없음");
         press(GLFW.GLFW_KEY_1);

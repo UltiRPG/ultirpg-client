@@ -10,6 +10,7 @@ public interface DialogueImages {
 
     Image find(String id);
 
+    /** The texture's colours are multiplied by its alpha, so transparent pixels cannot tint the edges. */
     record Image(Identifier texture, int width, int height) {
     }
 }
