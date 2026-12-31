@@ -266,6 +266,10 @@ final class Checks extends Thread {
             waitFor(() -> client.player.isOnGround());
             run(() -> client.player.setPitch(5));
             pause(1500); // first chunks
+            if ("enhance".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                new EnhanceChecks(this, folder).run();
+                return;
+            }
             if ("look".equals(System.getProperty("ultirpg.dialoguePart"))) {
                 look();
                 return;

@@ -2,6 +2,7 @@ package com.ultirpg.client.dialoguetest;
 
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.logging.LogUtils;
+import com.ultirpg.client.enhance.EnhanceResult;
 import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandManager;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommandRegistrationCallback;
@@ -29,7 +30,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Opens a flat test world. {@code /대화시험 <장면>} shows a sample; with a check folder every check runs instead.
+ * Opens a flat test world. {@code /대화시험 <장면>} shows a sample and {@code /강화시험 [결과]} the enhancement window;
+ * with a check folder every check runs instead.
  * With a server address it joins that server and checks the real connection.
  */
 public final class DialogueTestMod implements ClientModInitializer {
@@ -59,12 +61,24 @@ public final class DialogueTestMod implements ClientModInitializer {
                             client.send(() -> Samples.Player.open(id));
                             return 1;
                         }))));
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(
+                ClientCommandManager.literal("강화시험").executes(context -> openEnhance(context.getSource().getClient(), null))
+                        .then(ClientCommandManager.argument("결과", StringArgumentType.greedyString())
+                                .suggests((context, builder) ->
+                                        CommandSource.suggestMatching(EnhanceSample.RESULTS.keySet(), builder))
+                                .executes(context -> openEnhance(context.getSource().getClient(),
+                                        EnhanceSample.RESULTS.get(StringArgumentType.getString(context, "결과")))))));
         if (CHECK_FOLDER != null) {
             // Checks drive input and size themselves, so the window stays out of the way.
             ClientLifecycleEvents.CLIENT_STARTED.register(client ->
                     GLFW.glfwHideWindow(client.getWindow().getHandle()));
         }
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
+    }
+
+    private static int openEnhance(MinecraftClient client, EnhanceResult forced) {
+        client.send(() -> EnhanceSample.open(forced));
+        return 1;
     }
 
     private void tick(MinecraftClient client) {

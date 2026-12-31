@@ -17,5 +17,17 @@
   "dialogue.ultirpg.history": "지난 대화",
   "dialogue.ultirpg.close": "닫기",
   "dialogue.ultirpg.chosen": "선택",
-  "dialogue.ultirpg.current": "지금 대사"
+  "dialogue.ultirpg.current": "지금 대사",
+  "enhance.ultirpg.title": "강화",
+  "enhance.ultirpg.choose": "강화할 장비를 선택하세요",
+  "enhance.ultirpg.checking": "확인 중…",
+  "enhance.ultirpg.refused": "강화할 수 없는 아이템입니다",
+  "enhance.ultirpg.success": "성공",
+  "enhance.ultirpg.failure": "실패",
+  "enhance.ultirpg.critical_failure": "대실패",
+  "enhance.ultirpg.price": "가격",
+  "enhance.ultirpg.balance": "보유 금액",
+  "enhance.ultirpg.enhance": "강화하기",
+  "enhance.ultirpg.striking": "강화 중…",
+  "enhance.ultirpg.poor": "돈이 부족합니다"
 }

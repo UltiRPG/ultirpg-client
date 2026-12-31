@@ -17,5 +17,17 @@
   "dialogue.ultirpg.history": "Dialogue Log",
   "dialogue.ultirpg.close": "Close",
   "dialogue.ultirpg.chosen": "Answer",
-  "dialogue.ultirpg.current": "Current line"
+  "dialogue.ultirpg.current": "Current line",
+  "enhance.ultirpg.title": "Enhancement",
+  "enhance.ultirpg.choose": "Choose an item to enhance",
+  "enhance.ultirpg.checking": "Checking…",
+  "enhance.ultirpg.refused": "This item cannot be enhanced",
+  "enhance.ultirpg.success": "Success",
+  "enhance.ultirpg.failure": "Failure",
+  "enhance.ultirpg.critical_failure": "Disaster",
+  "enhance.ultirpg.price": "Price",
+  "enhance.ultirpg.balance": "Balance",
+  "enhance.ultirpg.enhance": "Enhance",
+  "enhance.ultirpg.striking": "Enhancing…",
+  "enhance.ultirpg.poor": "Not enough money"
 }
