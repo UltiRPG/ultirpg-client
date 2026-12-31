@@ -8,7 +8,7 @@ import net.minecraft.network.packet.CustomPayload;
 public record ForgeReplyPayload(byte[] content) implements CustomPayload {
 
     /** Raise together with EnhanceChannel.VERSION in the core plugin whenever either payload changes. */
-    public static final int PROTOCOL_VERSION = 1;
+    public static final int PROTOCOL_VERSION = 2;
 
     private static final byte HELLO = 0;
     private static final byte CLOSE = 1;

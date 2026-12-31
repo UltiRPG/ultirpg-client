@@ -1,7 +1,7 @@
 # 강화·계승 창 사용 설명
 
 강화창과 계승 창은 서버(UltiRpgCore의 `enhance` 패키지)와 연결되어 있다.
-`ForgeClient`가 서버의 메시지를 창에 전하고, `ForgeSettings`가 아이템 설명에 티어와 강화 효과를 붙인다.
+`ForgeClient`가 서버의 메시지를 창에 전하고, `ForgeSettings`가 아이템 설명에 티어와 강화한 공격력을 붙인다.
 코드는 `src/main/java/com/ultirpg/client/enhance/`, 그림은 `assets/ultirpg-client/textures/gui/enhance/`에 있다.
 
 창은 보여 주기만 한다. 확률, 가격, 결과는 모두 서버가 정하고, 장비는 인벤토리에서 움직이지 않는다.
@@ -18,7 +18,8 @@
 | 계승 탭 클릭 | `open(INHERIT)` | 바로 `client.setScreen(계승 창)`. 이때 `closed()`는 부르지 않는다 |
 | 창 닫음 | `closed()` | 없음 |
 
-- `EnhanceOffer`: 현재 단계, 성공·실패·대실패 확률(%), 가격, 보유 금액, 재료(이름, 필요한 개수, 가진 개수. 두 가지까지). 다음 단계는 항상 현재 + 1로 표시한다.
+- `EnhanceOffer`: 현재 단계, 지금 공격력과 다음 단계의 공격력, 성공·실패·대실패 확률(%), 가격, 보유 금액, 재료(이름, 필요한 개수, 가진 개수. 두 가지까지). 다음 단계는 항상 현재 + 1로 표시한다.
+- 공격력은 늘어나는 %가 아니라 "50 → 56.3"처럼 실제 값으로 보여 준다. 소수 첫째 자리까지 반올림한다.
 - `EnhanceResult`: `SUCCESS`, `FAILURE`, `CRITICAL_FAILURE`. 이 값이 연출과 소리를 고른다.
 - `next`: 같은 장비의 다음 강화 정보. 최대 단계면 `null`.
 
@@ -57,10 +58,11 @@
 채널은 `ultirpg:forge`이고 형식은 모드의 `ForgePayload`, `ForgeReplyPayload`와 플러그인의 `EnhanceChannel`에 있다.
 형식을 바꾸면 양쪽을 함께 고치고 `PROTOCOL_VERSION`과 `VERSION`을 올린다.
 
-- 접속하면 모드가 버전을 보내고, 서버가 티어별 단계 효과와 장비 목록을 보낸다. 설정을 다시 읽으면 또 보낸다.
+- 접속하면 모드가 버전을 보내고, 서버가 티어별로 단계마다 늘어나는 공격력(%)과 장비 목록을 보낸다. 설정을 다시 읽으면 또 보낸다.
 - 견적에는 번호가 있고 강화와 계승은 그 번호로 요청한다. 서버가 견적을 다시 보내면 앞의 번호는 쓸 수 없으므로,
   플레이어가 보지 못한 가격이나 확률로 진행되지 않는다.
-- 강화 단계는 아이템의 `ULTIRPG_ENHANCE_LEVEL` 태그에 있다. 설명 문구는 아이템에 저장하지 않고 볼 때마다 만든다.
+- 강화 단계는 아이템의 `ULTIRPG_ENHANCE_LEVEL` 태그에 있다. 설명 문구는 아이템에 저장하지 않고 볼 때마다
+  `MMOITEMS_ATTACK_DAMAGE` 태그의 공격력과 받아 둔 %로 만든다.
 
 ## 모션
 

@@ -243,11 +243,10 @@ public final class InheritScreen extends ForgeScreen {
             drawHints(context);
             return;
         }
-        drawHeading(context, targetItem.getName(), targetRank.level(), sourceRank.level());
+        drawHeading(context, 21, targetItem.getName(), targetRank.level(), sourceRank.level());
         drawRow(context, 39, Text.translatable("inherit.ultirpg.tier"), Text.translatable("forge.ultirpg.tier",
                 targetRank.tier()), COLOR_TEXT);
-        drawRow(context, 51, Text.translatable("inherit.ultirpg.damage"),
-                Text.literal("+" + percent(offer.damage()) + " → +" + percent(offer.nextDamage())), COLOR_GOLD);
+        drawAttack(context, 51, offer.attack(), offer.nextAttack());
         if (state != State.FINISHED) {
             context.drawText(textRenderer, offer.gems() == 0 ? Text.translatable("inherit.ultirpg.warning")
                             : Text.translatable("inherit.ultirpg.warning_gems", offer.gems()),

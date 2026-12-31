@@ -192,7 +192,8 @@ public final class EnhanceScreen extends ForgeScreen {
             drawHint(context, Text.translatable(key), 58, notice != null ? COLOR_WARNING : COLOR_FAINT);
             return;
         }
-        drawHeading(context, item.getName(), offer.level(), offer.level() + 1);
+        drawHeading(context, 9, item.getName(), offer.level(), offer.level() + 1);
+        drawAttack(context, 21, offer.attack(), offer.nextAttack());
         CostLayout layout = CostLayout.of(offer.materials().size());
         int y = top + layout.chanceY();
         drawChance(context, y, EnhanceResult.SUCCESS, offer.success());

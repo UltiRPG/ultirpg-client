@@ -113,12 +113,16 @@ final class EnhanceSample implements EnhanceHandler, InheritHandler {
         List<EnhanceOffer.Material> materials = level < 9 ? List.of()
                 : List.of(new EnhanceOffer.Material("소형 강화석", 3, 12), new EnhanceOffer.Material("대형 강화석", 1, 1))
                 .subList(0, level < 14 ? 1 : 2);
-        return new EnhanceOffer(level, success, 100 - success - critical, critical, 5_000L * (level + 1), balance,
-                materials);
+        return new EnhanceOffer(level, attack(level), attack(level + 1), success, 100 - success - critical, critical,
+                5_000L * (level + 1), balance, materials);
+    }
+
+    private static double attack(int level) {
+        return 50 * (1 + level * 0.125);
     }
 
     private InheritOffer offer(int source, int target) {
-        return new InheritOffer(data(target).level * 1.5, data(source).level * 1.5, data(source).gems,
+        return new InheritOffer(attack(data(target).level), attack(data(source).level), data(source).gems,
                 3_000L * data(source).level, balance);
     }
 

@@ -1,5 +1,6 @@
 package com.ultirpg.client.dialoguetest;
 
+import com.ultirpg.client.UltiRpgClientMod;
 import com.ultirpg.client.dialogue.DialogueLayout.Rect;
 import com.ultirpg.client.dialogue.DialogueScreen;
 import com.ultirpg.client.enhance.EnhanceOffer;
@@ -9,8 +10,11 @@ import com.ultirpg.client.enhance.ForgeTab;
 import com.ultirpg.client.enhance.InheritOffer;
 import com.ultirpg.client.enhance.InheritScreen;
 import com.ultirpg.client.network.ForgeReplyPayload;
+import com.ultirpg.client.network.SkillHudPayload;
 import com.ultirpg.client.network.SkillKeyPayload;
+import net.fabricmc.api.ClientModInitializer;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
+import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.screen.ingame.InventoryScreen;
 import net.minecraft.component.DataComponentTypes;
@@ -31,7 +35,6 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.stream.IntStream;
 import java.util.stream.StreamSupport;
 
@@ -43,20 +46,9 @@ final class ForgeServerChecks extends ServerChecks {
 
     private static final Path PLUGINS = Path.of(System.getProperty("ultirpg.serverPlugins", ""));
     private static final Path SETTINGS = PLUGINS.resolve("UltiRpgCore/enhance.yml");
+    private static final Path CONFIG = PLUGINS.resolve("UltiRpgCore/config.yml");
     private static final String LEVEL = "ULTIRPG_ENHANCE_LEVEL";
-    /**
-     * Skills that hit by themselves. CHARGE only moves, and RAMPAGE, WINDRAZOR, ARCANE_MISSILE and ASSASSINS_BLADE
-     * only help the player or change other attacks. DEADLY_JAVELIN never hurt the golem, enhanced or not.
-     */
-    private static final Map<String, List<String>> SKILLS = Map.of(
-            "WARRIOR4", List.of("BRUTAL_STRIKE", "DOUBLE_EDGE", "JUDGEMENT"),
-            "ARCHER4", List.of("QUICK_SHOT", "DRAGON_PIERCER"),
-            "MAGE4", List.of("FIRE_BALL", "FROST_NOVA", "METEOR", "INFERNO_CHAINS"),
-            "ASSASSIN4", List.of("BLADE_SLASH", "DASH", "DAGGER_THROW", "BLADE_DANCE"),
-            "PALADIN4", List.of("HOLY_STRIKE", "HAMMER_OF_JUSTICE", "BOUND_SEAL"));
-
     private final String name = client.getSession().getUsername();
-    private long secondPress;
 
     ForgeServerChecks(Checks game) {
         super(game, new Vec3d(-1120.3743, 84, 200.5816)); // the blacksmith
@@ -208,7 +200,7 @@ final class ForgeServerChecks extends ServerChecks {
     private void tooltip() {
         List<String> lines = game.on(() -> describe("ENHANCE_TEST1"));
         game.check("강화하지 않은 무기 설명", lines.subList(0, 3).equals(
-                List.of("시험용 검", "1티어", "다음 단계: 주는 피해 +10%")), lines);
+                List.of("시험용 검", "1티어", "다음 단계: 공격력 11")), lines);
         game.check("강화할 수 없는 아이템은 설명이 그대로", () -> describe("REINFORCEMENT_STONE1").stream()
                 .noneMatch(line -> line.contains("티어") || line.contains("단계")));
     }
@@ -220,7 +212,8 @@ final class ForgeServerChecks extends ServerChecks {
         game.check("강화할 수 없는 아이템 거절", () -> notice().equals("enhance.ultirpg.refused"));
         choose("ENHANCE_TEST1");
         game.check("견적이 설정과 같음", () -> offer().success() == 100 && offer().price() == 1000
-                && offer().balance() == 1_000_000 && offer().level() == 0);
+                && offer().balance() == 1_000_000 && offer().level() == 0
+                && offer().attack() == 10 && offer().nextAttack() == 11);
         strike();
         game.check("성공: +1, 돈 1,000 차감", () -> level("ENHANCE_TEST1") == 1 && offer().balance() == 999_000);
         game.check("+2는 성공 0%", () -> offer().success() == 0 && offer().failure() == 100);
@@ -272,7 +265,7 @@ final class ForgeServerChecks extends ServerChecks {
                 && notice().equals("enhance.ultirpg.highest"));
         List<String> lines = game.on(() -> describe("ENHANCE_TEST1"));
         game.check("최대 단계 무기 설명", lines.subList(0, 4).equals(List.of("+5 시험용 검", "1티어",
-                "강화 효과: 주는 피해 +100%", "최대 단계")), lines);
+                "강화한 공격력: 20 (+10)", "최대 단계")), lines);
         close();
         send(ForgeReplyPayload.select(game.on(() -> slot("ENHANCE_TEST2"))));
         send(ForgeReplyPayload.enhance(old + 2));
@@ -283,7 +276,7 @@ final class ForgeServerChecks extends ServerChecks {
     private void reloading() {
         open();
         choose("ENHANCE_TEST2");
-        rewrite(SETTINGS, "price: 1000, damage: 10,", "price: 1500, damage: 12.5,");
+        rewrite(SETTINGS, "price: 1000, attack: 10,", "price: 1500, attack: 12.5,");
         command("얼티 관리 설정다시읽기");
         waitFor(() -> offer() != null && offer().price() == 1500);
         game.check("열린 창의 가격이 바로 바뀜", () -> offer().price() == 1500);
@@ -294,17 +287,17 @@ final class ForgeServerChecks extends ServerChecks {
         strike();
         game.check("앞의 설정으로 계속 강화됨",
                 game.on(() -> level("ENHANCE_TEST2") == 1 && offer().balance() == 993_500), game.on(this::offer));
-        game.check("바뀐 효과가 설명에 바로 보임", () -> describe("ENHANCE_TEST2").contains("강화 효과: 주는 피해 +12.5%"));
-        rewrite(SETTINGS, "price: 천원, damage: 12.5,", "price: 1000, damage: 10,");
+        game.check("바뀐 효과가 설명에 바로 보임", () -> describe("ENHANCE_TEST2").contains("강화한 공격력: 11.3 (+1.3)"));
+        rewrite(SETTINGS, "price: 천원, attack: 12.5,", "price: 1000, attack: 10,");
         rewrite(SETTINGS, "max-level: 5", "max-level: 3");
         command("얼티 관리 설정다시읽기");
-        waitFor(() -> describe("ENHANCE_TEST1").contains("강화 효과: 주는 피해 +50%"));
+        waitFor(() -> describe("ENHANCE_TEST1").contains("강화한 공격력: 15 (+5)"));
         List<String> lines = game.on(() -> describe("ENHANCE_TEST1"));
-        game.check("최대 단계를 낮추면 단계는 남고 효과만 줄어듦", lines.contains("강화 효과: 주는 피해 +50%")
+        game.check("최대 단계를 낮추면 단계는 남고 효과만 줄어듦", lines.contains("강화한 공격력: 15 (+5)")
                 && lines.getFirst().equals("+5 시험용 검"), lines);
         rewrite(SETTINGS, "max-level: 3", "max-level: 5");
         command("얼티 관리 설정다시읽기");
-        waitFor(() -> describe("ENHANCE_TEST1").contains("강화 효과: 주는 피해 +100%"));
+        waitFor(() -> describe("ENHANCE_TEST1").contains("강화한 공격력: 20 (+10)"));
         close();
     }
 
@@ -344,7 +337,7 @@ final class ForgeServerChecks extends ServerChecks {
         game.check("다른 티어는 고를 수 없음", () -> (int) field(client.currentScreen, "target") == -1);
         click("ENHANCE_TEST2");
         waitFor(() -> field(client.currentScreen, "offer") != null);
-        game.check("계승 견적", () -> field(client.currentScreen, "offer").equals(new InheritOffer(10, 100, 1, 500, 993_500)));
+        game.check("계승 견적", () -> field(client.currentScreen, "offer").equals(new InheritOffer(11, 20, 1, 500, 993_500)));
         game.screenshot("서버-5-계승");
         command("eco set " + name + " 10");
         Checks.pause(500);
@@ -388,43 +381,93 @@ final class ForgeServerChecks extends ServerChecks {
 
     // ---- damage
 
-    /** Compares every attack skill of every class with the weapon at +0 and at +1, which doubles the damage. */
+    /** Hits a golem and checks that enhancing adds to the attack power of the weapon, and to nothing else. */
     void damage() {
         game.size(1280, 720, 3);
         waitLong(() -> client.player != null && client.world != null);
         Checks.pause(5000);
+        game.check("6번 칸이 빈 채로 접속하면 기본 공격이 장착됨", () -> basicAttackShown()); // setup.py empties the slot
         game.run(() -> client.setScreen(null));
         command("execute in minecraft:overworld run minecraft:tp @s 3000 200 3000 0 10");
         Checks.pause(3000);
         command("fill 2985 199 2985 3015 199 3045 stone"); // charging skills need room
-        prepare("ENHANCE_TEST3");
-        hold("ENHANCE_TEST3");
+        prepare("ENHANCE_TEST3", "ENHANCE_TEST4", "ENHANCE_TEST1");
         command("minecraft:kill @e[tag=forge]");
         waitFor(() -> golem() == null);
         command("summon iron_golem 3000.5 200 3003 {NoAI:1b,Tags:[\"forge\"],Health:1024f,"
                 + "attributes:[{id:\"minecraft:generic.max_health\",base:1024d}]}");
         waitFor(() -> golem() != null);
         command("mmocore admin nocd " + name);
+        command("mmocore admin force-class " + name + " WARRIOR4");
+        Checks.pause(500);
         command("mmocore admin level set " + name + " main 100");
-        SKILLS.forEach((job, skills) -> {
-            command("mmocore admin force-class " + name + " " + job);
-            Checks.pause(500);
-            command("mmocore admin level set " + name + " main 100");
-            compare(job + " 기본 공격", () -> client.interactionManager.attackEntity(client.player, golem()));
-            for (String skill : skills) {
-                command("mmocore admin slot bind " + name + " 1 " + skill);
-                Checks.pause(200);
-                compare(job + " " + skill, () -> {
-                    ClientPlayNetworking.send(new SkillKeyPayload((byte) 0, SkillKeyPayload.ACTION_PRESS));
-                    if (skill.equals("HAMMER_OF_JUSTICE")) { // needs a double press
-                        secondPress = client.world.getTime() + 3;
-                    }
-                });
-            }
-        });
+        rewrite(CONFIG, "basic-attack:\n  enabled: true", "basic-attack:\n  enabled: false"); // otherwise only skills hurt
+        command("얼티 관리 설정다시읽기");
+        Checks.pause(700);
+        Runnable attack = () -> client.interactionManager.attackEntity(client.player, golem());
+        double plain = hit("ENHANCE_TEST3", 0, attack);
+        compare("+1이면 공격력 10만큼 더 아픔", plain + 10, hit("ENHANCE_TEST3", 1, attack));
+        compare("강화하지 않은 무기로 바꾸면 늘지 않음", plain, hit("ENHANCE_TEST1", 0, attack));
+        hold("ENHANCE_TEST3");
+        rewrite(SETTINGS, "price: 1000, attack: 100,", "price: 1000, attack: 50,");
+        reload("강화한 공격력: 15 (+5)");
+        compare("설정을 다시 읽으면 들고 있는 무기도 바뀜", plain + 5, hit("ENHANCE_TEST3", 1, attack));
+        rewrite(SETTINGS, "price: 1000, attack: 50,", "price: 1000, attack: 100,");
+        reload("강화한 공격력: 20 (+10)");
+        hit("ENHANCE_TEST4", 1, attack);
+        command("mmocore admin level set " + name + " main 1");
+        Checks.pause(1000);
+        command("mmocore admin level set " + name + " main 100");
+        Checks.pause(1000);
+        compare("레벨이 낮아 못 쓰다가 다시 쓸 수 있게 되면 적용됨", plain + 10, hit("ENHANCE_TEST4", 1, attack));
+        command("mmocore admin slot bind " + name + " 1 BRUTAL_STRIKE");
+        Checks.pause(200);
+        Runnable skill = () -> ClientPlayNetworking.send(new SkillKeyPayload((byte) 0, SkillKeyPayload.ACTION_PRESS));
+        double fixed = hit("ENHANCE_TEST3", 0, skill);
+        compare("피해가 고정된 스킬은 그대로", fixed, hit("ENHANCE_TEST3", 1, skill));
+        rewrite(CONFIG, "basic-attack:\n  enabled: false", "basic-attack:\n  enabled: true");
+        command("얼티 관리 설정다시읽기");
+        Checks.pause(700);
+        command("mmocore admin force-class " + name + " HUMAN");
+        Checks.pause(500);
+        List<Float> hits = mash(attack);
+        game.check("직업이 없으면 연타해도 피해 없음", hits.isEmpty(), hits);
+        String told = game.on(() -> String.valueOf(field(client.inGameHud, "overlayMessage")));
+        game.check("직업이 필요하다고 알림", told.contains("직업을 얻어야"), told);
+        command("mmocore admin force-class " + name + " WARRIOR4");
+        Checks.pause(1000);
+        List<Float> skills = mash(attack);
+        game.check("직업을 얻으면 기본 공격이 자동 장착되고, 연타해도 스킬 피해만 들어감", !skills.isEmpty()
+                && skills.stream().allMatch(hit -> Math.abs(hit - fixed) < 0.3), skills);
         command("minecraft:kill @e[tag=forge]");
         command("fill 2985 199 2985 3015 199 3045 air");
         Checks.pause(300);
+    }
+
+    private static boolean basicAttackShown() {
+        Object mod = FabricLoader.getInstance().getEntrypoints("client", ClientModInitializer.class).stream()
+                .filter(UltiRpgClientMod.class::isInstance).findFirst().orElseThrow();
+        Object[] slots = (Object[]) field(field(mod, "skillHudState"), "slots");
+        return ((SkillHudPayload.SlotData) field(slots[5], "data")).bound();
+    }
+
+    /** Attacks twenty times a second for three seconds. */
+    private List<Float> mash(Runnable attack) {
+        command("minecraft:tp @s 3000.5 200 3000.5 0 10");
+        command("data merge entity @e[tag=forge,limit=1,sort=nearest] {Health:1024f}");
+        waitFor(() -> golem().getHealth() == 1024);
+        List<Float> hits = new ArrayList<>();
+        float before = 1024;
+        for (int i = 0; i < 60; i++) {
+            game.run(attack);
+            Checks.pause(50);
+            float health = game.on(() -> golem().getHealth());
+            if (health < before) {
+                hits.add(Math.round((before - health) * 10) / 10f);
+            }
+            before = health;
+        }
+        return hits;
     }
 
     private IronGolemEntity golem() {
@@ -433,14 +476,22 @@ final class ForgeServerChecks extends ServerChecks {
                 .filter(Entity::isAlive).findFirst().orElse(null);
     }
 
-    private void compare(String attack, Runnable start) {
-        List<Float> plain = hits(0, start);
-        List<Float> strong = plain.isEmpty() ? List.of() : hits(1, start);
-        if (strong.isEmpty()) {
-            game.screenshot("피해없음-" + attack);
+    /** Reloads until the weapon is described so; the other part may have broken the shared file for a moment. */
+    private void reload(String line) {
+        for (int i = 0; i < 20 && !game.on(() -> describe("ENHANCE_TEST3").contains(line)); i++) {
+            command("얼티 관리 설정다시읽기");
+            Checks.pause(700);
         }
-        double ratio = strong.isEmpty() ? 0 : usual(strong) / usual(plain);
-        game.check("한 타의 피해 2배 " + attack, Math.abs(ratio - 2) < 0.1, "%.2f배 · %s → %s".formatted(ratio, plain, strong));
+    }
+
+    private void compare(String what, double expected, double damage) {
+        game.check(what, damage > 0 && Math.abs(damage - expected) < 0.3, "%.1f, 예상 %.1f".formatted(damage, expected));
+    }
+
+    /** @return the usual damage of one hit, or 0 if the golem was never hurt */
+    private double hit(String weapon, int level, Runnable start) {
+        List<Float> hits = hits(weapon, level, start);
+        return hits.isEmpty() ? 0 : usual(hits);
     }
 
     /** @return the most frequent damage, the higher one of two; the number of hits varies. Burning (1) is not part of the attack */
@@ -450,13 +501,14 @@ final class ForgeServerChecks extends ServerChecks {
     }
 
     /** Attacks until the golem is hurt, and returns every loss of health. */
-    private List<Float> hits(int level, Runnable start) {
+    private List<Float> hits(String weapon, int level, Runnable start) {
+        hold(weapon);
         command("얼티 강화 단계 " + name + " " + level);
         command("mmocore admin resource-mana set " + name + " 1000");
         command("minecraft:tp @s 3000.5 200 3000.5 0 10");
         command("minecraft:tp @e[tag=forge] 3000.5 200 3003");
         command("data merge entity @e[tag=forge,limit=1,sort=nearest] {Health:1024f}");
-        waitFor(() -> level("ENHANCE_TEST3") == level && golem().getHealth() == 1024);
+        waitFor(() -> level(weapon) == level && golem().getHealth() == 1024);
         List<Float> hits = new ArrayList<>();
         float before = 1024;
         long now = System.currentTimeMillis();
@@ -467,18 +519,12 @@ final class ForgeServerChecks extends ServerChecks {
                 game.run(start);
                 next = now + 2500;
             }
-            game.run(() -> {
-                if (secondPress != 0 && client.world.getTime() >= secondPress) {
-                    secondPress = 0;
-                    ClientPlayNetworking.send(new SkillKeyPayload((byte) 0, SkillKeyPayload.ACTION_PRESS));
-                }
-            });
             Checks.pause(25);
             now = System.currentTimeMillis();
             float health = game.on(() -> golem().getHealth());
             if (health < before) {
                 hits.add(Math.round((before - health) * 10) / 10f);
-                end = now + 2200; // JUDGEMENT hits every two seconds
+                end = now + 500;
             }
             before = health;
         }

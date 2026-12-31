@@ -13,6 +13,7 @@ import net.minecraft.text.Text;
 import net.minecraft.util.Util;
 import org.lwjgl.glfw.GLFW;
 
+import java.math.RoundingMode;
 import java.text.DecimalFormat;
 import java.util.List;
 
@@ -190,15 +191,15 @@ public abstract class ForgeScreen extends Screen {
         context.drawCenteredTextWithShadow(textRenderer, text, left + INFO_X + INFO_WIDTH / 2, top + y, color);
     }
 
-    /** Name and levels of the item on the first line. */
-    void drawHeading(DrawContext context, Text name, int from, int to) {
+    /** Name and levels of the item, and the line below everything that describes it. */
+    void drawHeading(DrawContext context, int y, Text name, int from, int to) {
         int x = left + INFO_X;
         String level = "+" + from + " → +" + to;
         int levelWidth = textRenderer.getWidth(level);
         context.enableScissor(x, top, x + INFO_WIDTH - levelWidth - 6, top + HEIGHT);
-        context.drawText(textRenderer, name, x, top + 21, COLOR_TEXT, true);
+        context.drawText(textRenderer, name, x, top + y, COLOR_TEXT, true);
         context.disableScissor();
-        context.drawText(textRenderer, level, x + INFO_WIDTH - levelWidth, top + 21, COLOR_GOLD, true);
+        context.drawText(textRenderer, level, x + INFO_WIDTH - levelWidth, top + y, COLOR_GOLD, true);
         drawLine(context, 33);
     }
 
@@ -210,6 +211,11 @@ public abstract class ForgeScreen extends Screen {
         int x = left + INFO_X;
         context.drawText(textRenderer, label, x, top + y, COLOR_FAINT, true);
         context.drawText(textRenderer, value, x + INFO_WIDTH - textRenderer.getWidth(value), top + y, color, true);
+    }
+
+    void drawAttack(DrawContext context, int y, double from, double to) {
+        drawRow(context, y, Text.translatable("enhance.ultirpg.attack"),
+                Text.literal(number(from) + " → " + number(to)), COLOR_GOLD);
     }
 
     /** Where chances and costs go. The rows move together to make room for materials. */
@@ -237,6 +243,13 @@ public abstract class ForgeScreen extends Screen {
                 balance >= price ? COLOR_GOLD : COLOR_WARNING);
         drawRow(context, y + layout.costStep(), Text.translatable("enhance.ultirpg.balance"),
                 Text.literal(String.format("%,d", balance)), COLOR_TEXT);
+    }
+
+    /** Attack power with at most one decimal. */
+    static String number(double value) {
+        DecimalFormat format = new DecimalFormat("#,##0.#");
+        format.setRoundingMode(RoundingMode.HALF_UP);
+        return format.format(value);
     }
 
     static String percent(double value) {

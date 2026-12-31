@@ -96,22 +96,22 @@ public record ForgePayload(Message message) implements CustomPayload {
     }
 
     private static ForgeSettings readSettings(RegistryByteBuf buf) {
-        Map<Integer, double[]> damages = new HashMap<>();
+        Map<Integer, double[]> attacks = new HashMap<>();
         Map<String, Integer> items = new HashMap<>();
         int tiers = buf.readUnsignedByte();
         for (int i = 0; i < tiers; i++) {
             int tier = buf.readUnsignedByte();
-            double[] damage = new double[buf.readUnsignedByte() + 1];
-            for (int level = 1; level < damage.length; level++) {
-                damage[level] = buf.readDouble();
+            double[] attack = new double[buf.readUnsignedByte() + 1];
+            for (int level = 1; level < attack.length; level++) {
+                attack[level] = buf.readDouble();
             }
-            damages.put(tier, damage);
+            attacks.put(tier, attack);
             int count = buf.readUnsignedShort();
             for (int item = 0; item < count; item++) {
                 items.put(readText(buf), tier);
             }
         }
-        return new ForgeSettings(damages, items);
+        return new ForgeSettings(attacks, items);
     }
 
     private static EnhanceResult readResult(RegistryByteBuf buf) {
@@ -124,6 +124,8 @@ public record ForgePayload(Message message) implements CustomPayload {
 
     private static EnhanceOffer readOffer(RegistryByteBuf buf) {
         int level = buf.readUnsignedByte();
+        double attack = buf.readDouble();
+        double nextAttack = buf.readDouble();
         double success = buf.readDouble();
         double failure = buf.readDouble();
         double criticalFailure = buf.readDouble();
@@ -134,7 +136,8 @@ public record ForgePayload(Message message) implements CustomPayload {
         for (int i = 0; i < count; i++) {
             materials.add(new EnhanceOffer.Material(readText(buf), buf.readInt(), buf.readInt()));
         }
-        return new EnhanceOffer(level, success, failure, criticalFailure, price, balance, materials);
+        return new EnhanceOffer(level, attack, nextAttack, success, failure, criticalFailure, price, balance,
+                materials);
     }
 
     /** Unsigned short byte count followed by UTF-8. */
