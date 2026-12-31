@@ -2,6 +2,7 @@ package com.ultirpg.client.enhance;
 
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.ultirpg.client.UltiRpgClientMod;
+import com.ultirpg.client.enhance.ForgeSparks.Spark;
 import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.sound.PositionedSoundInstance;
@@ -14,8 +15,6 @@ import net.minecraft.util.Util;
 import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.math.RotationAxis;
 
-import java.util.ArrayList;
-import java.util.List;
 import java.util.Random;
 
 /** The left half of the window: the item slot on an anvil and the hammer that strikes it. */
@@ -80,14 +79,9 @@ final class EnhanceStage {
 
     /** Colors of a spark from its birth to its end. */
     private static final int[] FIRE = {0xFFF6D0, 0xFFD05A, 0xF58A2A, 0xB8401C};
-    private static final int[] GOLD = {0xFFFFFF, 0xFFF3B0, 0xFFD76A, 0xDBA94A};
     private static final int[] SHARDS = {0xFFB08A, 0xE0523F, 0x8E2A22, 0x4A1A1C};
 
-    private record Spark(int born, float x, float y, float speedX, float speedY, float gravity, int life, int size,
-                         int[] colors) {
-    }
-
-    private final List<Spark> sparks = new ArrayList<>();
+    private final ForgeSparks sparks = new ForgeSparks();
     private final Random random = new Random();
     private long start;
     private boolean striking;
@@ -110,6 +104,12 @@ final class EnhanceStage {
         result = null;
         hits = 0;
         sparks.clear();
+    }
+
+    /** Ends the motion before the last hit. */
+    void stop() {
+        striking = false;
+        clear();
     }
 
     /** Lets the last hit fall and end like this. */
@@ -158,18 +158,22 @@ final class EnhanceStage {
         return age < 0 ? 0 : EnhanceEffect.windowShake(result, age);
     }
 
-    private static void play(SoundEvent sound, float pitch, float volume, int delayTicks) {
+    static void play(SoundEvent sound, float pitch, float volume, int delayTicks) {
         MinecraftClient.getInstance().getSoundManager().play(
                 PositionedSoundInstance.master(sound, pitch, volume), delayTicks);
+    }
+
+    static void playChime() {
+        for (int i = 0; i < CHIME.length; i++) {
+            play(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), CHIME[i], 0.8f, 1 + i * CHIME_TICKS);
+        }
     }
 
     private void playResult() {
         switch (result) {
             case SUCCESS -> {
                 play(SoundEvents.BLOCK_ANVIL_LAND, 1.6f, 0.5f, 0);
-                for (int i = 0; i < CHIME.length; i++) {
-                    play(SoundEvents.BLOCK_NOTE_BLOCK_BELL.value(), CHIME[i], 0.8f, 1 + i * CHIME_TICKS);
-                }
+                playChime();
             }
             case FAILURE -> {
                 play(SoundEvents.BLOCK_ANVIL_LAND, 0.8f, 0.8f, 0);
@@ -189,16 +193,7 @@ final class EnhanceStage {
         int born = HITS[HITS.length - 1];
         float middle = SLOT_Y + SLOT_SIZE / 2f;
         if (result == EnhanceResult.SUCCESS) {
-            for (int i = 0; i < 36; i++) { // a ring that opens evenly
-                double direction = Math.PI * 2 * i / 36;
-                sparks.add(new Spark(born, WIDTH / 2f, middle, (float) Math.cos(direction) * 130,
-                        (float) Math.sin(direction) * 130, 0, 480, 2, GOLD));
-            }
-            for (int i = 0; i < 34; i++) { // glitter that keeps rising
-                sparks.add(new Spark(born + random.nextInt(100, 900), WIDTH / 2f + random.nextFloat(-42, 42),
-                        middle + random.nextFloat(-6, 34), random.nextFloat(-6, 6), random.nextFloat(-62, -26), 0,
-                        random.nextInt(500, 800), 2, GOLD));
-            }
+            sparks.celebrate(born, random);
         } else if (result == EnhanceResult.CRITICAL_FAILURE) {
             for (int i = 0; i < 40; i++) {
                 double direction = random.nextDouble(Math.PI * 2);
@@ -244,11 +239,10 @@ final class EnhanceStage {
         context.enableScissor(left, top, left + WIDTH, top + HEIGHT);
         matrices.push();
         matrices.translate(left, top, 0);
-        context.drawTexture(BACKGROUND, 0, 0, WIDTH, HEIGHT, 0, 0, 67, 94, 67, 94);
+        drawBackground(context);
         matrices.translate(Math.sin(time * 0.11) * shake * 0.6, Math.cos(time * 0.09) * shake, 0);
 
-        RenderSystem.enableBlend();
-        context.drawTexture(ANVIL, (WIDTH - ANVIL_WIDTH) / 2, ANVIL_Y, ANVIL_WIDTH, ANVIL_HEIGHT, 0, 0, 40, 24, 40, 24);
+        drawAnvil(context);
         drawSlot(context, time, item);
         matrices.translate(0, 0, 400); // in front of the item
         int age = effectAge();
@@ -256,9 +250,18 @@ final class EnhanceStage {
             EnhanceEffect.drawInFront(context, result, age);
         }
         drawHammer(context, time);
-        drawSparks(context, time);
+        sparks.draw(context, time);
         matrices.pop();
         context.disableScissor();
+    }
+
+    static void drawBackground(DrawContext context) {
+        context.drawTexture(BACKGROUND, 0, 0, WIDTH, HEIGHT, 0, 0, 67, 94, 67, 94);
+    }
+
+    static void drawAnvil(DrawContext context) {
+        RenderSystem.enableBlend();
+        context.drawTexture(ANVIL, (WIDTH - ANVIL_WIDTH) / 2, ANVIL_Y, ANVIL_WIDTH, ANVIL_HEIGHT, 0, 0, 40, 24, 40, 24);
     }
 
     private void drawSlot(DrawContext context, int time, ItemStack item) {
@@ -318,23 +321,5 @@ final class EnhanceStage {
         RenderSystem.enableBlend();
         context.drawTexture(HAMMER, -GRIP_X, -GRIP_Y, HAMMER_WIDTH, HAMMER_HEIGHT, 0, 0, 32, 16, 32, 16);
         matrices.pop();
-    }
-
-    private void drawSparks(DrawContext context, int time) {
-        MatrixStack matrices = context.getMatrices();
-        for (Spark spark : sparks) {
-            float age = (time - spark.born) / (float) spark.life;
-            if (age < 0 || age >= 1) {
-                continue;
-            }
-            float seconds = (time - spark.born) / 1000f;
-            int rgb = spark.colors[(int) (age * spark.colors.length)];
-            int alpha = Math.round(255 * Math.min(1, 2 * (1 - age)));
-            matrices.push();
-            matrices.translate(spark.x + spark.speedX * seconds,
-                    spark.y + spark.speedY * seconds + spark.gravity * seconds * seconds, 0);
-            context.fill(-1, -1, spark.size - 1, spark.size - 1, alpha << 24 | rgb);
-            matrices.pop();
-        }
     }
 }

@@ -30,7 +30,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 
 /**
- * Opens a flat test world. {@code /대화시험 <장면>} shows a sample and {@code /강화시험 [결과]} the enhancement window;
+ * Opens a flat test world. {@code /대화시험 <장면>} shows a sample and {@code /강화시험 [결과]} the enhancement window,
+ * {@code /계승시험} its inheritance tab;
  * with a check folder every check runs instead.
  * With a server address it joins that server and checks the real connection.
  */
@@ -68,6 +69,11 @@ public final class DialogueTestMod implements ClientModInitializer {
                                         CommandSource.suggestMatching(EnhanceSample.RESULTS.keySet(), builder))
                                 .executes(context -> openEnhance(context.getSource().getClient(),
                                         EnhanceSample.RESULTS.get(StringArgumentType.getString(context, "결과")))))));
+        ClientCommandRegistrationCallback.EVENT.register((dispatcher, access) -> dispatcher.register(
+                ClientCommandManager.literal("계승시험").executes(context -> {
+                    context.getSource().getClient().send(EnhanceSample::openInherit);
+                    return 1;
+                })));
         if (CHECK_FOLDER != null) {
             // Checks drive input and size themselves, so the window stays out of the way.
             ClientLifecycleEvents.CLIENT_STARTED.register(client ->

@@ -3,6 +3,9 @@ package com.ultirpg.client.dialoguetest;
 import com.ultirpg.client.dialogue.DialogueLayout.Rect;
 import com.ultirpg.client.enhance.EnhanceResult;
 import com.ultirpg.client.enhance.EnhanceScreen;
+import com.ultirpg.client.enhance.ForgeScreen;
+import com.ultirpg.client.enhance.ForgeTab;
+import com.ultirpg.client.enhance.InheritScreen;
 import net.minecraft.client.texture.NativeImage;
 import net.minecraft.client.util.ScreenshotRecorder;
 
@@ -13,7 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Pictures of the enhancement window and the frames of one attempt. */
+/** Pictures of the enhancement and inheritance windows and the frames of their motions. */
 final class EnhanceChecks {
 
     private record Frame(long time, NativeImage image) {
@@ -48,6 +51,37 @@ final class EnhanceChecks {
         }
     }
 
+    void inherit() throws Exception {
+        game.size(854, 480, 4);
+        InheritScreen screen = openInherit();
+        game.screenshot("계승-작은창");
+        game.size(1280, 720, 3);
+        screen = openInherit();
+        game.screenshot("계승-1-빈칸");
+        click(screen, screen.slot(8)); // bread cannot be chosen
+        click(screen, screen.slot(1));
+        click(screen, screen.slot(10)); // another tier
+        game.screenshot("계승-2-재료");
+        click(screen, screen.slot(0));
+        game.screenshot("계승-3-결과");
+        click(screen, screen.button());
+        game.screenshot("계승-4-확인");
+        record(screen, "계승");
+        game.screenshot("계승-5-완료");
+        var inventory = game.client.player.getInventory();
+        game.check("재료 장비가 사라짐", () -> inventory.getStack(1).isEmpty());
+        game.check("받는 장비가 +9", () -> inventory.getStack(0).getName().getString().equals("+9 시험용 검"));
+        click(screen, screen.tab(ForgeTab.ENHANCE));
+        game.check("강화 탭으로 이동", () -> game.client.currentScreen instanceof EnhanceScreen);
+    }
+
+    private InheritScreen openInherit() {
+        InheritScreen screen = game.on(EnhanceSample::openInherit);
+        Checks.pause(300);
+        game.run(() -> game.client.getToastManager().clear());
+        return screen;
+    }
+
     private EnhanceScreen open(EnhanceResult result) {
         EnhanceScreen screen = game.on(() -> EnhanceSample.open(result));
         Checks.pause(300);
@@ -55,12 +89,12 @@ final class EnhanceChecks {
         return screen;
     }
 
-    private void click(EnhanceScreen screen, Rect rect) {
+    private void click(ForgeScreen screen, Rect rect) {
         game.run(() -> screen.mouseClicked(rect.x() + rect.w() / 2.0, rect.y() + rect.h() / 2.0, 0));
     }
 
     /** Keeps frames in memory while the hammer moves, because writing them would slow the game down. */
-    private void record(EnhanceScreen screen, String name) throws Exception {
+    private void record(ForgeScreen screen, String name) throws Exception {
         List<Frame> frames = new ArrayList<>();
         click(screen, screen.button());
         long start = System.nanoTime();

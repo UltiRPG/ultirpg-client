@@ -1,6 +1,7 @@
 package com.ultirpg.client;
 
 import com.ultirpg.client.dialogue.DialogueClient;
+import com.ultirpg.client.enhance.ForgeClient;
 import com.ultirpg.client.hud.SkillHudRenderer;
 import com.ultirpg.client.hud.SkillHudState;
 import com.ultirpg.client.network.MenuKeyPayload;
@@ -131,6 +132,7 @@ public class UltiRpgClientMod implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> skillHudState.clear());
         HudRenderCallback.EVENT.register(new SkillHudRenderer(skillHudState, skillKeyBindings));
         DialogueClient.register();
+        ForgeClient.register();
 
         LOGGER.info("UltiRPG Client initialized with {} skill, {} menu keybindings, and 6-slot skill HUD.",
                 SLOT_COUNT, MENU_COUNT);

@@ -1,6 +1,7 @@
-# 강화창 사용 설명
+# 강화·계승 창 사용 설명
 
-강화창, 망치 모션, 성공·실패·대실패 연출은 완성되어 있다. 새로 만들지 말고 이 창에 서버를 연결한다.
+강화창과 계승 창은 서버(UltiRpgCore의 `enhance` 패키지)와 연결되어 있다.
+`ForgeClient`가 서버의 메시지를 창에 전하고, `ForgeSettings`가 아이템 설명에 티어와 강화 효과를 붙인다.
 코드는 `src/main/java/com/ultirpg/client/enhance/`, 그림은 `assets/ultirpg-client/textures/gui/enhance/`에 있다.
 
 창은 보여 주기만 한다. 확률, 가격, 결과는 모두 서버가 정하고, 장비는 인벤토리에서 움직이지 않는다.
@@ -12,13 +13,34 @@
 
 | 플레이어가 한 일 | 창이 부르는 것 | 돌려줄 것 |
 |---|---|---|
-| 장비 클릭 | `select(slot)` | `show(slot, offer)`, 강화할 수 없으면 `refuse(slot)` |
-| 강화하기 클릭 | `enhance(slot)` | `finish(result, next)` |
+| 장비 클릭 | `select(slot)` | `show(slot, offer)`, 강화할 수 없으면 `refuse(slot, highest)` |
+| 강화하기 클릭 | `enhance(slot)` | `finish(result, next)`, 강화하지 않았으면 `cancel()` |
+| 계승 탭 클릭 | `open(INHERIT)` | 바로 `client.setScreen(계승 창)`. 이때 `closed()`는 부르지 않는다 |
 | 창 닫음 | `closed()` | 없음 |
 
-- `EnhanceOffer`: 현재 단계, 성공·실패·대실패 확률(%), 가격, 보유 금액. 다음 단계는 항상 현재 + 1로 표시한다.
+- `EnhanceOffer`: 현재 단계, 성공·실패·대실패 확률(%), 가격, 보유 금액, 재료(이름, 필요한 개수, 가진 개수. 두 가지까지). 다음 단계는 항상 현재 + 1로 표시한다.
 - `EnhanceResult`: `SUCCESS`, `FAILURE`, `CRITICAL_FAILURE`. 이 값이 연출과 소리를 고른다.
-- `next`: 같은 장비의 다음 강화 정보. 더 강화할 수 없으면 `null`.
+- `next`: 같은 장비의 다음 강화 정보. 최대 단계면 `null`.
+
+## 계승 창
+
+같은 티어의 장비에 강화 단계를 넘기고 재료 장비를 없앤다. `InheritHandler`를 구현하고 `new InheritScreen(handler)`로 연다.
+한 클래스가 `EnhanceHandler`와 `InheritHandler`를 함께 구현하면 두 탭을 오갈 수 있다.
+
+| 플레이어가 한 일 | 창이 부르는 것 | 돌려줄 것 |
+|---|---|---|
+| 인벤토리를 봄 | `rank(stack)` | 티어와 강화 단계, 강화할 수 없는 아이템이면 `null` |
+| 두 장비를 모두 고름 | `select(source, target)` | `show(source, target, offer)` 또는 `refuse(source, target)` |
+| 계승하기를 두 번 클릭 | `inherit(source, target)` | `finish()` 또는 `cancel()` |
+
+- `rank`는 매 프레임 칸마다 부르므로 서버에 묻지 말고 아이템 데이터와 받아 둔 설정으로 바로 답한다.
+- 티어가 다르거나 단계가 같거나 높은 장비는 창이 어둡게 하고 고르지 못하게 한다. 서버도 같은 조건을 다시 확인한다.
+- `finish()`는 재료 장비가 없어지고 받는 장비가 바뀐 인벤토리가 도착한 뒤에 부른다. 그전까지 재료 장비는 빛나며 기다린다.
+- `cancel()`은 아무것도 바뀌지 않았을 때 부른다. "처리하지 못했습니다. 장비를 확인하세요"를 보여 주고 처음부터 다시 고르게 한다.
+- `InheritStage`가 연출을 그린다. 0.64초에 재료 장비가 빛 조각으로 부서지고, 1.40초에 받는 장비가 빛을 흡수하며
+  강화 성공과 같은 연출과 소리가 나온다. 2.10초부터 다시 조작할 수 있다.
+
+두 창의 틀, 탭, 인벤토리는 `ForgeScreen`에 있다.
 
 ## 서버를 연결할 때 지킬 것
 
@@ -26,11 +48,19 @@
   모션 도중 창을 닫거나 접속이 끊겨도 결과는 그대로여야 한다.
 - 바뀐 장비가 인벤토리에 먼저 도착한 뒤 `finish`를 부른다. 창은 마지막 타격 순간에 인벤토리의 장비를 다시 읽고,
   그전까지는 강화 전 모습을 보여 준다.
-- `finish`가 오지 않으면 망치가 든 채로 계속 기다리고, 창을 닫는 것 말고는 조작할 수 없다. 서버가 강화를 거절할 때의
-  응답과 시간 초과 처리는 아직 없으므로 연결할 때 추가한다.
+- 답이 오지 않으면 망치를 든 채로 기다린다. `ForgeClient`가 10초 뒤에 `cancel()`을 불러 다시 고르게 한다.
 - `show`와 `refuse`는 모션 중이거나 다른 슬롯이 선택되어 있으면 무시된다.
 - 장비가 파괴되면 서버가 장비를 없애고 `next`를 `null`로 준다. 마지막 타격에 빈칸이 된다. 파괴 전용 연출은 없다.
-- 통신은 대화창의 `DialoguePayload`, `DialogueReplyPayload`와 플러그인의 `DialogueChannel`을 참고한다.
+
+## 통신
+
+채널은 `ultirpg:forge`이고 형식은 모드의 `ForgePayload`, `ForgeReplyPayload`와 플러그인의 `EnhanceChannel`에 있다.
+형식을 바꾸면 양쪽을 함께 고치고 `PROTOCOL_VERSION`과 `VERSION`을 올린다.
+
+- 접속하면 모드가 버전을 보내고, 서버가 티어별 단계 효과와 장비 목록을 보낸다. 설정을 다시 읽으면 또 보낸다.
+- 견적에는 번호가 있고 강화와 계승은 그 번호로 요청한다. 서버가 견적을 다시 보내면 앞의 번호는 쓸 수 없으므로,
+  플레이어가 보지 못한 가격이나 확률로 진행되지 않는다.
+- 강화 단계는 아이템의 `ULTIRPG_ENHANCE_LEVEL` 태그에 있다. 설명 문구는 아이템에 저장하지 않고 볼 때마다 만든다.
 
 ## 모션
 
@@ -47,10 +77,13 @@
 
 ## 없는 것
 
-- 재료나 보호 아이템을 표시하는 칸
-- 확률, 가격, 페널티의 실제 값. 개발용 `EnhanceSample`의 숫자는 모두 임시 값이다.
+- 보호 아이템
+- 확률, 가격, 페널티의 실제 값. 서버의 `enhance.yml`에 적는다. 개발용 `EnhanceSample`의 숫자는 모두 임시 값이다.
 
 ## 확인
 
-- `.\gradlew runDialogueTest` 후 `/강화시험`, `/강화시험 성공`, `/강화시험 실패`, `/강화시험 대실패`
+- `.\gradlew runDialogueTest` 후 `/계승시험`, `/강화시험`, `/강화시험 성공`, `/강화시험 실패`, `/강화시험 대실패`
 - `.\gradlew runDialogueTest -PdialoguePart=enhance -PdialogueCheck=<폴더>`는 화면과 모션을 폴더에 저장하고 끝난다.
+  계승 창은 `-PdialoguePart=inherit`이다.
+- 테스트 서버와의 연결은 `ForgeServerChecks`가 확인한다. `-PdialogueServer`, `-PserverPlugins`(서버의 plugins 폴더)와
+  `-PdialoguePart=forge` 또는 `forge-damage`를 함께 준다. 확률이 0과 100인 시험 설정이 서버에 있어야 한다.
