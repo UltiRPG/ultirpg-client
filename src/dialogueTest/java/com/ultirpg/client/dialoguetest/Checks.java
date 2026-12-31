@@ -246,10 +246,15 @@ final class Checks extends Thread {
                     QuestChecks.runAll(this, folder);
                     return;
                 }
+                if ("forge-damage".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                    new ForgeServerChecks(this).damage();
+                    return;
+                }
                 (switch (System.getProperty("ultirpg.dialoguePart", "")) {
                     case "sylvia" -> new SylviaChecks(this, folder);
                     case "images", "images-restart" -> new ImageChecks(this, folder);
                     case "characters" -> new CharacterChecks(this);
+                    case "forge" -> new ForgeServerChecks(this);
                     case "sylvia-images" -> new SylviaImageChecks(this, folder);
                     default -> new ServerChecks(this);
                 }).run();
@@ -266,6 +271,14 @@ final class Checks extends Thread {
             waitFor(() -> client.player.isOnGround());
             run(() -> client.player.setPitch(5));
             pause(1500); // first chunks
+            if ("enhance".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                new EnhanceChecks(this, folder).run();
+                return;
+            }
+            if ("inherit".equals(System.getProperty("ultirpg.dialoguePart"))) {
+                new EnhanceChecks(this, folder).inherit();
+                return;
+            }
             if ("look".equals(System.getProperty("ultirpg.dialoguePart"))) {
                 look();
                 return;

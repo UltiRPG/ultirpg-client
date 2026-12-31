@@ -36,7 +36,7 @@ loom {
             configName = 'Dialogue Test'
             source sourceSets.dialogueTest
             runDir 'run/dialogue-test'
-            ['dialogueCheck', 'dialoguePart', 'dialogueFont', 'dialogueLines', 'dialogueServer'].each {
+            ['dialogueCheck', 'dialoguePart', 'dialogueFont', 'dialogueLines', 'dialogueServer', 'serverPlugins'].each {
                 if (project.hasProperty(it)) {
                     property "ultirpg.$it", project.property(it).toString()
                 }
